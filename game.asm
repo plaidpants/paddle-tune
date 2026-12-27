@@ -161,6 +161,7 @@ DiagS     = P0X+5       ; a set of diagonal blocks: how many follow the first
 ColL      = P0X+6       ; not 0: two colours, one for each player
 Drum0     = P0X+8       ; voice 0: place in the drum tables, 0 = no drum
 DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum
+Hold      = P0X+10      ; frames that a long note goes on at full volume
 LateR     = P0X+7       ; a long note was caught late: row, bit 6 = by player 2
 ScOfs     = ROWS*7      ; this level's scale: offset in ScaleF and ChordTab,
 ScB       = ScOfs+1     ; in BassF,
@@ -1491,7 +1492,10 @@ GameNo2
         lda Playing
         cmp #S_PLAY
         beq GameX
-GameCol ldy #4
+GameCol lda INTIM               ; no time: the colours can wait a frame
+        cmp #5
+        bcc GameX
+        ldy #4
         jsr CallDg1
 GameX   jmp $FFDC
 
@@ -1816,25 +1820,8 @@ BtNow   lda Playing
         beq NextSong
         cmp #S_OVER
         bne BtX
-        jsr ClearRows           ; on to the final score, drawn by bank 2
-        ldx #65                 ; empty picture
-SfClr   sta WR,x
-        dex
-        bpl SfClr
-        sta SpT                 ; first letter, first row
-        sta SpRow
-        lda #10                 ; none of the title's blocks
-        sta SpL
-        lda #100
-        sta SpX
-        sta SpBX
-        lda #$80
-        sta SpY
-        lda #255
-        sta Timer
-        lda #S_FINAL
-        sta Playing
-        rts
+        ldy #13                 ; on to the final score, drawn by bank 2
+        jmp CallX
 NextSong jmp StartSong
 
 ; Light one row for every mistake you did not make, bottom to top. Each
@@ -2810,7 +2797,16 @@ SndNote ldx RD+Drum0
         sta WR+Drum0
         bne SndBack             ; always
 SndEnd0 sta WR+Drum0
-SndMel  lda Vol0
+SndMel  lda Dec0                ; a long note?
+        bne SndMel1
+        lda RD+Hold
+        sec
+        sbc #1
+        sta WR+Hold
+        bcs SndMel1
+        lda #3                  ; it is over
+        sta Dec0
+SndMel1 lda Vol0
         lsr
         lsr
         sta AUDV0
@@ -2824,7 +2820,13 @@ SndBack ldx Drum1
         beq SndBass
         lda DrCV,x
         beq SndEnd1
-        sta AUDV1
+        bit RD+DrumL
+        bvc SndFull
+        and #$0F                ; the drum level: much softer than what you hit
+        lsr
+        lsr
+SndFull sta AUDV1
+        lda DrCV,x
         lsr
         lsr
         lsr
@@ -2958,7 +2960,8 @@ cSnar2  .byte $8F,$CD,$8B,$88,$84,0
 cHat    .byte $88,$83,0
 cKick   .byte $8F,$6F,$6F,$6E,$6C,$6A,$67,$64,$62,0
 cSnare  .byte $8F,$CE,$8C,$8B,$89,$87,$85,$83,$82,$81,0
-cOpen   .byte $88,$87,$86,$86,$85,$85,$84,$84,$83,$83,$82,$82,$81,$81,0
+cOpen   .byte $8F,$8D,$8B,$8A,$89,$87,$86,$85,$84,$83,$82,$81,0
+cHit    .byte $8F,$8C,$87,$83,0         ; a louder hat, for the player
 cClap   .byte $8C,$80,$8C,$80,$8D,$8A,$87,$85,$83,$82,$81,0
 cRim    .byte $4D,$87,$43,0
 cTomH   .byte $8C,$CE,$CD,$CC,$CA,$C8,$C6,$C5,$C3,$C2,$C1,0
@@ -2972,7 +2975,8 @@ DrF     .byte 0
         .byte 0,0,0
         .byte 4,2,5,8,11,14,17,21,25,0
         .byte 4,20,5,6,6,7,7,8,8,8,0
-        .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
+        .byte 0,0,0,0,0
         .byte 3,3,3,3,3,3,4,4,4,4,4,0
         .byte 8,2,8,0
         .byte 5,15,16,17,18,19,20,21,22,22,23,0
@@ -2982,7 +2986,7 @@ DrF     .byte 0
         .byte 1,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,0
 ; the drum of each row, from the bottom
 DrumAt  .byte cKick-DrCV,cTomL-DrCV,cTomM-DrCV,cTomH-DrCV,cSnare-DrCV,cClap-DrCV
-        .byte cRim-DrCV,cBell-DrCV,cHat-DrCV,cOpen-DrCV,cCrash-DrCV
+        .byte cRim-DrCV,cBell-DrCV,cHit-DrCV,cOpen-DrCV,cCrash-DrCV
 
 RowY    ROW_LINES
 
@@ -3000,7 +3004,6 @@ KICK2   = cKick2-DrCV
 SNAR2   = cSnar2-DrCV
 SNARE   = cSnare-DrCV
 HAT     = cHat-DrCV
-OPEN    = cOpen-DrCV
 CLAP    = cClap-DrCV
 TOMH    = cTomH-DrCV
 TOMM    = cTomM-DrCV
@@ -3017,7 +3020,7 @@ Beats   .byte KICK2|$80,0,0,0,$80,0,$80,0
         .byte KICK2,0,HAT,0,SNAR2,0,HAT,0
         .byte KICK2,0,HAT,HAT,SNAR2,0,HAT,KICK2
         .byte 0,HAT,KICK2,0,SNAR2,0,HAT,HAT
-        .byte KICK2,HAT,HAT,KICK2,SNAR2,HAT,OPEN,0
+        .byte KICK2,HAT,HAT,KICK2,SNAR2,HAT,HAT,0
         .byte HAT,HAT,KICK2,KICK2,SNAR2,HAT,CLAP,HAT
         .byte KICK2,0,TOML,TOML,TOMM,0,TOML,0
         .byte KICK2,0,TOML,TOML,TOMM,0,SNAR2,SNAR2
@@ -4953,7 +4956,10 @@ ExtNo1
         dey
         bne *+5
         jmp XNew
+        dey
+        bne *+5
         jmp XTitle
+        jmp XFinal
 ; send the arc ball from row X to its next row
 XArc
         lda #M_BOUNCE
@@ -5049,7 +5055,24 @@ XHit    stx Temp2
         cpx RD+ChRow
         beq XHitCh
         jsr XFly
-        jmp XHitEnd
+        lda Kind,x              ; a single one keeps its volume for as long as
+        lsr                     ; the block was: 3, 2, 4 or 5 steps
+        lsr
+        lsr
+        lsr
+        and #3
+        tay
+        lda HoldTab,y
+        tay
+        lda #0
+        clc
+XHitDur adc Tempo
+        dey
+        bne XHitDur
+        sta WR+Hold
+        tya                     ; 0: held
+        beq XHitDec
+HoldTab .byte 3,2,4,5
 XHitCh  lda Temp4
         clc
         adc #BLOCK_H-1
@@ -5104,8 +5127,8 @@ XHitLow iny
         bcc XHitLow
         tya
         sta WR+ArpI
-XHitEnd lda #1                  ; it rings as long as it is
-        sta Dec0
+XHitEnd lda #1                  ; a chord fades slowly
+XHitDec sta Dec0
         ldx #0                  ; and gives two more points of energy
         lda RD+Two
         bpl XHitP1
@@ -5941,6 +5964,27 @@ SplEnd1 lda Temp5
         sta Kind,x
 SplRts  rts
 Offs1   .byte 0,1,-1,2,-2,3,-3
+
+; Off to the final score
+XFinal  jsr ClearX
+        ldx #65                 ; empty picture
+SfClr   sta WR,x
+        dex
+        bpl SfClr
+        sta SpT                 ; first letter, first row
+        sta SpRow
+        lda #10                 ; none of the title's blocks
+        sta SpL
+        lda #100
+        sta SpX
+        sta SpBX
+        lda #$80
+        sta SpY
+        lda #255
+        sta Timer
+        lda #S_FINAL
+        sta Playing
+        rts
 
 XOver   jsr ClearX
         sta Meter
