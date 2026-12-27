@@ -23,9 +23,12 @@ A ball you hit bounces off the paddle and flies away to the right.
 - Single block: one note.
 - Two to four blocks in a row: quick notes.
 - Long bar: a held note. Keep the paddle on it until it is absorbed.
-- Ship: waits on the right, then dives at double speed.
+- Diving block: waits on the right, then dives at double speed.
 - Fast block: comes in at double speed.
-- Invader: marches one jump per sixteenth note, and up and down.
+- Marching block: one jump per sixteenth note, and up and down.
+- Formation: four blocks fly in together, stop, bob up and down, then come on.
+- Wide block: splits in 2 or 3 when hit. The parts fly out and come back one
+  after another; catch each of them.
 - Chord: three long bars together. The paddle grows to cover them; aim for the
   middle one.
 - White block at 45 degrees: bounces off the walls on its way in.
@@ -52,6 +55,8 @@ lists the waves of levels 1 to 7; from level 8 they are picked at random.
 A blues, then round again.
 
 ## Tester
+`python3 tester/xbank.py` checks that no code calls into the wrong bank.
+
 `tester/tester.py` runs the ROM in a simulator with a computer player. It needs
 Python with `py65`, and `game.sym` next to the ROM (add `-sgame.sym` when building).
 
@@ -59,9 +64,10 @@ Python with `py65`, and `game.sym` next to the ROM (add `-sgame.sym` when buildi
 
 That plays 3000 frames of level 7 like a person with a mouse: a reaction delay, a
 top speed of 9 lines a frame and imperfect aim. `bot` in place of `human` plays
-perfectly. It reports misses per wave, frame lengths and drawing errors.
+perfectly, and `sloppy` wanders about and misses a lot, which is good at finding
+crashes. It reports misses per wave, frame lengths and drawing errors.
 
 **Title screen:** the last score (yellow) alternates with the high score (red).
 The high score lasts until the console is switched off.
 
-`step1/`, `step2/`, `step2b/` and `step3/` hold earlier versions.
+`step1/`, `step2/`, `step2b/`, `step3/`, `step4/` and `step5/` hold earlier versions.
