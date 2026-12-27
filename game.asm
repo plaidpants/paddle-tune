@@ -1,5 +1,5 @@
 ; ---------------------------------------------------------------------
-; Atari Music Game - step 2: music generator and ball types
+; Atari Music Game - step 3: score, levels, song endings
 ; Atari 2600, NTSC, 4K. Paddle controller in the left port.
 ;
 ; Build:  dasm game.asm -f3 -ogame.bin -Ivcs -lgame.lst -sgame.sym
@@ -7,7 +7,7 @@
 ; How it works
 ; ------------
 ; Everything runs on one music clock. A "step" is a sixteenth note and
-; lasts 8, 7 or 6 frames, depending on the level. A ball covers exactly
+; lasts 11 frames on level 1 and 6 on the hardest. A ball covers exactly
 ; 16 pixels per step, so its position is worked out from the number of
 ; steps left until it is due. That means every ball lands on the beat.
 ;
@@ -32,8 +32,18 @@ AUTOPLAY = 0
 
 ROWS      = 11
 ROW_H     = 16
-FIELD_H   = ROWS*ROW_H  ; 176, plus 2 walls and 2 blank lines = 192
-WALL_H    = 7
+FIELD_H   = ROWS*ROW_H  ; 176
+WALL_H    = 4
+ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
+LEVELS    = 6           ; difficulty stops rising after this many
+
+; Playing: what the game is doing
+S_TITLE   = 0
+S_PLAY    = 1
+S_TALLY   = 2           ; counting the bonus after a song
+S_CARD    = 3           ; showing the next level's number
+S_OVER    = 4
+S_HOLD    = 5           ; a moment to look at the bonus
 BLOCK_Y   = 5           ; first ball line inside a row
 BLOCK_H   = 11
 PAD_H     = 24
@@ -81,8 +91,16 @@ Wait    ds 1            ; steps to the next launch
 Event2  ds 1            ; second half of a two-part cell
 Note    ds 1            ; last row composed
 Tight   ds 1            ; limits the next step: 1 near, 3 middle, 7 far
-Level   ds 1
-Meter   ds 1
+Level   ds 1            ; difficulty, 0 to LEVELS-1
+SongNo  ds 1            ; levels finished
+Sects   ds 1            ; 8-bar sections left; negative = song is ending
+Meter   ds 1            ; energy
+Mult    ds 1            ; points per note, 1 to 4
+Streak  ds 1
+Misses  ds 1            ; in this song
+Score   ds 2            ; decimal, low byte first
+HiScore ds 2
+Timer   ds 1
 Tempo   ds 1            ; frames per step
 Phase   ds 1            ; frame in step
 Sub     ds 1            ; pixels moved in this step
@@ -111,6 +129,13 @@ PadGfx  ds 1            ; kernel
 Mask    ds 1            ; kernel
 RowEnd  ds 1            ; kernel
 Row     ds 1            ; kernel
+ScT1    ds 1            ; score display
+ScT2    ds 1
+ScCnt   ds 1
+Dig1    = PadGfx        ; score display, shared with the field kernel
+Dig2    = Mask
+Dig3    = RowEnd
+Dig4    = Row
 Temp    = PadGfx        ; shared with the kernel
 Temp2   = Mask
 Temp3   = RowEnd
@@ -145,7 +170,7 @@ MainLoop
         sta VSYNC
 
         lda INTIM               ; see the timer note in the overscan part
-        lda #43
+        lda #35
         sta TIM64T
         jsr Rows
         jsr Diagonal
@@ -157,23 +182,78 @@ MainLoop
         jsr SetX
         sta WSYNC
         sta HMOVE
-        jsr Colors
         sta HMCLR
+        jsr Digits
 WaitVB  lda INTIM
         bne WaitVB
 
-        ; --- top wall ---
+        ; --- score: 4 digits, 5 rows of 2 lines, drawn with the playfield ---
         sta WSYNC
-        lda #%10000000          ; paddle input still grounded
+        lda #%10000000          ; beam on, paddle input still grounded
         sta VBLANK
-        lda #$FF
-        sta PF0
+ScoreLp sta WSYNC
+        lda ScT1
         sta PF1
+        lda ScT2
+        sta PF2
+        ldy Dig1                ; work out the next row, first two digits
+        lda Font1H,y
+        ldy Dig2
+        ora Font1L,y
+        tax
+        nop
+        nop
+        nop
+        lda #0                  ; nothing on the right half
+        sta PF1
+        inc Dig1
+        inc Dig2
+        nop
+        sta PF2
+        sta WSYNC
+        lda ScT1
+        sta PF1
+        lda ScT2
+        sta PF2
+        stx ScT1
+        ldy Dig3                ; last two digits
+        lda Font2L,y
+        ldy Dig4
+        ora Font2H,y
+        sta ScT2
+        nop
+        lda #0
+        sta PF1
+        inc Dig3
+        inc Dig4
+        nop
+        sta PF2
+        dec ScCnt
+        bne ScoreLp
+        sta WSYNC
+
+        ; --- top wall: its length shows your energy ---
+        lda Meter
+        lsr
+        tay
+        lda WallCol
+        ldx #%00000101          ; mirrored
+        sta WSYNC
+        stx CTRLPF
+        sta COLUPF
+        sta WSYNC
+        lda Wall0,y
+        sta PF0
+        lda Wall1,y
+        sta PF1
+        lda Wall2,y
         sta PF2
         ldx #WALL_H
 TopWall sta WSYNC
         dex
         bne TopWall
+        lda #%00000100
+        sta CTRLPF
         stx PF0                 ; one blank line between wall and field
         stx PF1
         stx PF2
@@ -323,17 +403,26 @@ NoDia5  cpy RowEnd
         endif
 
 FieldEnd                        ; we are in the blank line below the field
+        lda Meter
+        lsr
+        tay
+        ldx #%00000101
         lda WallCol
-        ldy #$FF
-        ldx #WALL_H
         sta WSYNC
+        stx CTRLPF
         sta COLUPF
-        sty PF0
-        sty PF1
-        sty PF2
+        lda Wall0,y
+        sta PF0
+        lda Wall1,y
+        sta PF1
+        lda Wall2,y
+        sta PF2
+        ldx #WALL_H
 BotWall sta WSYNC
         dex
         bne BotWall
+        lda #%00000100
+        sta CTRLPF
         lda #%10000010
         sta VBLANK
         lda #0
@@ -346,6 +435,9 @@ BotWall sta WSYNC
                                 ; read before it is set again. If it is set on
                                 ; the exact cycle that it wraps, it stays in
                                 ; fast mode and the frame length goes wrong.
+        ldx #6                  ; keeps the end of the wait away from the end
+OsPad   dex                     ; of a line, so every frame has 262 lines
+        bne OsPad
         lda #36
         sta TIM64T
         inc Frame
@@ -353,6 +445,7 @@ BotWall sta WSYNC
         jsr Clock
         jsr Judge
         jsr Sound
+        jsr Colors
 WaitOS  lda INTIM
         bne WaitOS
         jmp MainLoop
@@ -394,12 +487,19 @@ NoReset lda Playing
         lda SWCHA               ; bit 7 low = left paddle button
         bmi ReadPad
         endif
-        lda Frame               ; the moment you press picks the song
+        lda Frame               ; the moment you press picks the songs
         eor PadRaw
+        eor Rand+1
         sta Rand+1
         lda Frame
         ora #1
         sta Rand
+        lda #0
+        sta SongNo
+        sta Score
+        sta Score+1
+        lda #ENERGY
+        sta Meter
         jsr StartSong
 ReadPad
         if AUTOPLAY
@@ -494,7 +594,6 @@ RobX    clc
 NewGame jsr ClearRows
         sta Playing             ; ClearRows leaves A = 0
         sta Level
-        sta Meter
         sta Phase
         sta Sub
         sta Vol0
@@ -503,6 +602,10 @@ NewGame jsr ClearRows
         sta Pend
         sta FlashH
         sta FlashM
+        lda #ENERGY
+        sta Meter
+        lda #1
+        sta Mult
         ldx #ROWS-1
 IdleLp  lda IdleTab,x
         sta Dist,x
@@ -527,36 +630,46 @@ StartSong
         sta CStep
         sta CBar
         sta Event2
+        sta Misses
+        sta Streak
+        lda SongNo
+        cmp #LEVELS
+        bcc LevelOk
+        lda #LEVELS-1
+LevelOk sta Level
+        tax
+        lda SectTab,x
+        sta Sects
+        lda TempoTab,x
+        sta Tempo
         lda #7
         sta Tight
-        lda #1
+        lda #S_PLAY             ; = 1
         sta Playing
         sta Wait
+        sta Mult
         lda #5
         sta Note
         lda #15-LEAD            ; the backing track runs LEAD steps behind,
         sta BStep               ; with two drum beats to count you in
         lda #$FF
         sta BBar
-        lda #8
-        sta Tempo
-        lda #7
-        sta Phase               ; first step on the next frame
+        ldx Tempo
+        dex
+        stx Phase               ; first step on the next frame
         rts
 
 ; ======================================================================
 ; Music clock
 ; ======================================================================
 Clock   lda Playing
-        bne ClkRun
-        rts
+        cmp #S_PLAY
+        beq ClkRun
+        jmp Between
 ClkRun  inc Phase
         lda Phase
         cmp Tempo
         bcc ClkNew
-        ldx Level
-        lda TempoTab,x
-        sta Tempo
         lda #0
         sta Phase
         jsr Advance
@@ -565,15 +678,93 @@ ClkRun  inc Phase
 ClkNew  cmp #1                  ; compose one frame later, to share the load
         bne ClkSub
         jsr Compose
-ClkSub  lda Tempo               ; 8, 7 or 6
-        and #3                  ; 0, 3 or 2
-        asl
-        asl
-        asl
-        ora Phase
+ClkSub  ldx Level
+        lda SubRow,x
+        clc
+        adc Phase
         tax
         lda SubTab,x
         sta Sub
+        rts
+
+; ======================================================================
+; Between songs. Timer counts frames; each state acts when it runs out.
+; ======================================================================
+Between lda Timer
+        beq BtNow
+        dec Timer
+BtX     rts
+BtNow   lda Playing
+        cmp #S_TALLY
+        beq Tally
+        cmp #S_HOLD
+        beq ToCard
+        cmp #S_CARD
+        beq NextSong
+        cmp #S_OVER
+        bne BtX
+        jmp NewGame             ; back to the title; the score stays
+NextSong jmp StartSong
+
+; Light one row for every mistake you did not make, bottom to top. Each
+; lit row plays its note and is worth 10 points. All 11: 100 more.
+Tally   ldx Note
+        txa
+        clc
+        adc Misses
+        cmp #ROWS
+        bcs TallyEnd
+        lda #K_BAR
+        sta Kind,x
+        lda #3
+        sta Dist,x
+        jsr PlayNote
+        inc Note
+        lda #9
+        sta Timer
+        lda #$10
+        jmp AddScore
+TallyEnd lda #S_HOLD
+        sta Playing
+        lda #100
+        sta Timer
+        lda Misses
+        bne BtX
+        lda #60                 ; perfect: long flash
+        sta FlashH
+        lda #$99
+        jsr AddScore
+        lda #1
+        jmp AddScore
+
+ToCard  jsr ClearRows
+        inc SongNo
+        lda #S_CARD
+        sta Playing
+        lda #110
+        sta Timer
+        rts
+
+EndSong jsr ClearRows           ; the last note has rung out
+        sta Note
+        sta Sub
+        sta Pend
+        lda #S_TALLY
+        sta Playing
+        lda #30
+        sta Timer
+        rts
+
+; add A (decimal) to the score
+AddScore
+        sed
+        clc
+        adc Score
+        sta Score
+        lda Score+1
+        adc #0
+        sta Score+1
+        cld
         rts
 
 ; --- every ball is one step closer; is one due now? -------------------
@@ -633,19 +824,25 @@ NoTouch lda Phase
         bcs Miss
 JudgeX  rts
 
-Hit     lda NoteC,x
+; play the note of row X
+PlayNote lda NoteC,x
         sta AUDC0
         lda NoteF,x
         sta AUDF0
         lda #12*4+3
         sta Vol0
-        ldy Pend
-        lda DecTab,y
+        lda #2
         sta Dec0
         lda RowCol,x
         sta HitCol
         lda #6
         sta FlashH
+        rts
+
+Hit     jsr PlayNote
+        ldy Pend
+        lda DecTab,y
+        sta Dec0
         cpy #K_DIAG
         bne HitRow
         lda ArcN
@@ -674,17 +871,20 @@ HitRow  lda Kind,x              ; hide it behind the paddle
         sta Dec0
 HitCnt  lda #0
         sta Pend
-        inc Meter
         lda Meter
-        cmp #32
-        bcc JudgeX
-        lda #0
-        sta Meter
-        lda Level
-        cmp #2
-        bcs JudgeX
-        inc Level
-        rts
+        cmp #ENERGY
+        bcs HitFull
+        inc Meter
+HitFull inc Streak              ; 8 in a row: one more point per note
+        lda Streak
+        and #7
+        bne HitPts
+        lda Mult
+        cmp #4
+        bcs HitPts
+        inc Mult
+HitPts  lda Mult
+        jmp AddScore
 
 Miss    lda Pend
         cmp #K_DIAG
@@ -696,33 +896,77 @@ MisBar  cmp #K_BAR
         bne MisRow
         lda #6                  ; let go of a long note: cut it short
         sta Dec0
+        lda Dist,x              ; one long note costs energy only once
+        beq MisRow
+        lda Kind,x
+        bpl MisRow
+        lda #0
+        sta Pend
+        rts
 MisRow  lda Kind,x
         ora #UNMASK
         sta Kind,x
 MisCnt  lda #0
         sta Pend
+        sta Streak
+        lda #1
+        sta Mult
         lda #6
         sta FlashM
+        inc Misses
         lda Meter
         sec
-        sbc #4
-        bcs MisSet
-        lda Level
-        beq MisSet              ; A = 0
-        dec Level
-        lda #16
-MisSet  sta Meter
+        sbc #2
+        bcc GameOver
+        sta Meter
         rts
+
+GameOver
+        jsr ClearRows
+        sta Meter
+        sta Sub
+        sta Vol1
+        lda #S_OVER
+        sta Playing
+        lda #150
+        sta Timer
+        ldx #0                  ; one long low note
+        jsr PlayNote
+        lda #1
+        sta Dec0
+        lda #60
+        sta FlashM
+        lda HiScore             ; new high score?
+        cmp Score
+        lda HiScore+1
+        sbc Score+1
+        bcs MisX
+        lda Score
+        sta HiScore
+        lda Score+1
+        sta HiScore+1
+MisX    rts
 
 ; ======================================================================
 ; Composer: runs once a step, LEAD steps ahead of the backing track
 ; ======================================================================
-Compose lda CStep
+Compose lda Sects
+        bpl CmpOn
+        rts                     ; the last note is on its way
+CmpOn   lda CStep
         bne CmpGo
         ; --- new bar ---
         lda CBar
         bne SameSec
-        ldx #3                  ; new section every 8 bars: two new bars, A
+        dec Sects
+        bpl NewSec
+        lda #K_BAR              ; the end: one long C on the first beat
+        ldx #5
+        sta Kind,x
+        lda #LEAD
+        sta Dist,x
+        rts
+NewSec  ldx #3                  ; new section every 8 bars: two new bars, A
 SeedLp  jsr RandMain            ; and B, and a new chord progression
         sta SeedA,x
         dex
@@ -759,6 +1003,14 @@ CmpNow
         ldy CStep
         cpy #12
         bne CellAny
+        ldx Sects               ; keep the beat before the last note easy
+        bne NotLast
+        ldx CBar
+        cpx #7
+        bne NotLast
+        lda #0
+        beq CellSet
+NotLast
         tay                     ; end of a bar: 1 in 4 is a long note
         and #$30
         bne CellAny2
@@ -958,13 +1210,28 @@ Backing inc BStep
         bne BkBar
         lda Prog
         sta BProg
+        lda Sects
+        bpl BkBar
+        lda #8                  ; the last bar: one bass note, no drums
+        sta BBar
 BkBar   lda BBar
         bpl BkPlay
         lda BStep               ; count-in
         and #3
         bne BkX
         beq BkKick
-BkPlay  lda Level
+BkPlay  cmp #8
+        bne BkSong
+        lda BStep
+        beq BkLast
+        cmp #14
+        bne BkX
+        jmp EndSong
+BkLast  sta Kick
+        ldy #0                  ; C
+        beq BkNote
+BkSong  ldx Mult                ; the better you play, the fuller it sounds
+        lda BeatRow-1,x
         asl
         asl
         asl
@@ -1001,7 +1268,7 @@ BkKick  lda #6
 BkBass  lda BProg
         ldx BBar
         jsr Chord
-        lda BassF,y
+BkNote  lda BassF,y
         sta AUDF1
         lda #1
         sta AUDC1
@@ -1103,6 +1370,8 @@ RowOn   cmp #160
         lda PTab,y
         sta PosP,x
         sty Temp2
+        cpy #113
+        bcc RowAll              ; the whole group is on screen
         lda #159                ; how many balls are on screen so far?
         sec
         sbc Temp2
@@ -1114,7 +1383,7 @@ RowOn   cmp #160
         adc #1
         cmp Temp
         bcc RowVis
-        lda Temp
+RowAll  lda Temp
 RowVis  tay
         lda Kind,x
         and #UNMASK
@@ -1275,8 +1544,8 @@ ArcAdd  clc
 Colors  lda #0
         sta COLUBK
         ldx #COL_PAD
-        ldy Level
-        lda WallTab,y
+        ldy Mult
+        lda WallTab-1,y
         sta WallCol
         lda BStep               ; walls pulse on the beat
         and #3
@@ -1294,8 +1563,86 @@ NoFlH   lda FlashM
         lda #COL_MISS
         sta WallCol
 NoFlM   stx COLUP0
-        lda WallCol
+        lda #$1C                ; score
+        ldy Playing
+        cpy #S_CARD
+        bne ScCol
+        lda #$9C
+ScCol   sta COLUPF
+        rts
+
+; ======================================================================
+; Which four digits to show: Dig1-4 = place in the font, plus one row
+; ======================================================================
+Digits  lda Playing
+        cmp #S_CARD
+        bne DigNum
+        lda #10*5               ; "L", blank, level number
+        sta Dig1
+        lda #11*5
+        sta Dig2
+        ldx SongNo
+        inx
+        txa
+        ldx #11*5
+        cmp #10
+        bcc DigOne
+        sbc #10
+        ldx #1*5
+        cmp #10
+        bcc DigOne
+        lda #9
+DigOne  stx Dig3
+        ldx #3
+        bne DigLow
+DigNum  ldy #0
+        cmp #S_TITLE
+        bne DigSc
+        lda Frame               ; title: last score, then high score
+        bpl DigSc
+        ldy #2
+        lda #$4C
         sta COLUPF
+DigSc   lda Score+1,y
+        ldx #0
+        jsr Digit2
+        lda Score,y
+        ldx #2
+        jsr Digit2
+        jmp DigRow
+DigLow  jsr Digit1
+DigRow  ldy Dig1                ; first row
+        lda Font1H,y
+        ldy Dig2
+        ora Font1L,y
+        sta ScT1
+        ldy Dig3
+        lda Font2L,y
+        ldy Dig4
+        ora Font2H,y
+        sta ScT2
+        ldx #3                  ; the display loop starts with row 2
+DigInc  inc Dig1,x
+        dex
+        bpl DigInc
+        lda #5
+        sta ScCnt
+        rts
+
+Digit2  pha
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr Digit1
+        pla
+        and #15
+        inx
+Digit1  sta Dig1,x              ; times 5
+        asl
+        asl
+        adc Dig1,x
+        sta Dig1,x
         rts
 
 ; ======================================================================
@@ -1334,13 +1681,17 @@ X       set 0
 X       set X+1
         repend
 
-; Pixels moved after each frame of a step.  8 frames, -, 6 and 7 frames
-SubTab  .byte 0,2,4,6,8,10,12,14
-        .byte 0,0,0,0,0,0,0,0
-        .byte 0,3,5,8,11,13,0,0
-        .byte 0,2,5,7,9,11,14,0
-TempoTab .byte 8,7,6
-
+; Per level: frames per step, 8-bar sections, and the row of SubTab
+TempoTab .byte 11,10,9,8,7,6
+SectTab .byte 2,2,2,3,3,4
+SubRow  .byte 0,11,21,30,38,45
+; Pixels moved after each frame of a step
+SubTab  .byte 0,1,2,4,5,7,8,10,11,13,14
+        .byte 0,1,3,4,6,8,9,11,12,14
+        .byte 0,1,3,5,7,8,10,12,14
+        .byte 0,2,4,6,8,10,12,14
+        .byte 0,2,5,7,9,11,14
+        .byte 0,3,5,8,11,13
 Notes   .byte 0,1,2,3,4,3               ; steps each kind lasts
 Copies  .byte $30,$30,$31,$33,$3B       ; for 0 to 4 balls on screen
 DecTab  .byte 0,2,6,6,6,0,2,2           ; how fast each kind fades
@@ -1382,22 +1733,62 @@ Progs   .byte 0,1,2,3           ; C  Am F  G
         .byte 0,3,1,2           ; C  G  Am F
         .byte 2,3,1,0           ; F  G  Am C
 
-; Rhythm cells of 4 steps, or 8 and 12 for the arc ball. Each event is (steps << 4) | kind.
-Cell1   .byte $41,$21,$22,$43,$44,$45,$46,$20,$87,$C7
-Cell2   .byte $00,$21,$21,$00,$00,$00,$00,$21,$00,$00
-CellPick .byte 0,0,0,0,1,1,1,2,2,3,3,4,5,6,8,8
+; Rhythm cells of 4 steps, or 8 and 12. Each event is (steps << 4) | kind.
+;             one  two  2+1  3    4    bar  45   off  arc  arc2 half
+Cell1   .byte $41,$21,$22,$43,$44,$45,$46,$20,$87,$C7,$81
+Cell2   .byte $00,$21,$21,$00,$00,$00,$00,$21,$00,$00,$00
+; Every level draws its cells from 16 choices.
+CellPick .byte 10,10,10,10,0,0,0,0,0,0,0,5,5,1,2,2
+        .byte 10,10,0,0,0,0,0,1,1,2,2,3,5,6,6,8
+        .byte 10,0,0,0,1,1,1,2,2,3,3,4,5,6,8,8
+        .byte 0,0,0,0,1,1,1,2,2,3,3,4,5,6,8,8
         .byte 0,0,1,1,1,2,2,2,3,3,4,5,6,8,9,7
         .byte 1,1,1,2,2,2,3,3,4,4,5,6,8,9,9,7
 
-; Backing track for each level: 1 kick, 2 snare, 3 hat, 4 bass
+; Backing track, thin to full: 1 kick, 2 snare, 3 hat, 4 bass
 Beats   .byte 1,0,0,0,4,0,4,0,1,0,4,0,4,0,0,0
         .byte 1,0,4,0,2,0,4,0,1,0,4,4,2,0,4,0
         .byte 1,3,4,3,2,3,4,4,1,3,4,4,2,3,4,3
 DrumF   .byte 7,0
 DrumV   .byte 8*4+3,4*4+3
-WallTab .byte $04,$64,$14
+WallTab .byte $06,$94,$64,$26   ; wall colour and backing for each multiplier
+BeatRow .byte 0,1,1,2
 
-        echo "ROM used:", *-$F000
+; Walls get shorter as energy (Meter/2, 0 to 8) runs down
+Wall0   .byte $00,$00,$00,$00,$00,$00,$00,$C0,$F0
+Wall1   .byte $00,$00,$00,$03,$0F,$3F,$FF,$FF,$FF
+Wall2   .byte $F0,$FC,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+
+; Digits 0-9, L and blank, 5 rows each, one table for each place
+Font1H
+        .byte $E0,$A0,$A0,$A0,$E0,$40,$C0,$40,$40,$E0
+        .byte $E0,$20,$E0,$80,$E0,$E0,$20,$E0,$20,$E0
+        .byte $A0,$A0,$E0,$20,$20,$E0,$80,$E0,$20,$E0
+        .byte $E0,$80,$E0,$A0,$E0,$E0,$20,$20,$20,$20
+        .byte $E0,$A0,$E0,$A0,$E0,$E0,$A0,$E0,$20,$E0
+        .byte $80,$80,$80,$80,$E0,$00,$00,$00,$00,$00
+Font1L
+        .byte $0E,$0A,$0A,$0A,$0E,$04,$0C,$04,$04,$0E
+        .byte $0E,$02,$0E,$08,$0E,$0E,$02,$0E,$02,$0E
+        .byte $0A,$0A,$0E,$02,$02,$0E,$08,$0E,$02,$0E
+        .byte $0E,$08,$0E,$0A,$0E,$0E,$02,$02,$02,$02
+        .byte $0E,$0A,$0E,$0A,$0E,$0E,$0A,$0E,$02,$0E
+        .byte $08,$08,$08,$08,$0E,$00,$00,$00,$00,$00
+Font2L
+        .byte $07,$05,$05,$05,$07,$02,$03,$02,$02,$07
+        .byte $07,$04,$07,$01,$07,$07,$04,$07,$04,$07
+        .byte $05,$05,$07,$04,$04,$07,$01,$07,$04,$07
+        .byte $07,$01,$07,$05,$07,$07,$04,$04,$04,$04
+        .byte $07,$05,$07,$05,$07,$07,$05,$07,$04,$07
+        .byte $01,$01,$01,$01,$07,$00,$00,$00,$00,$00
+Font2H
+        .byte $70,$50,$50,$50,$70,$20,$30,$20,$20,$70
+        .byte $70,$40,$70,$10,$70,$70,$40,$70,$40,$70
+        .byte $50,$50,$70,$40,$40,$70,$10,$70,$40,$70
+        .byte $70,$10,$70,$50,$70,$70,$40,$40,$40,$40
+        .byte $70,$50,$70,$50,$70,$70,$50,$70,$40,$70
+        .byte $10,$10,$10,$10,$70,$00,$00,$00,$00,$00
+        echo "ROM left:", $FFFC-*
         org $FFFC
         .word Start
         .word Start
