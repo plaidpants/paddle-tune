@@ -1,9 +1,10 @@
-# Atari music game
+# Paddle Tune
 
-`game.bin` is the ROM (NTSC, 8K with 128 bytes of extra RAM, cartridge type F8SC). `game.asm` is the source.
+`game.bin` is the ROM (NTSC, 16K with 128 bytes of extra RAM, cartridge type F6SC). `demo.bin` is the same game playing itself. `game.asm` is the source.
 
 ## Play in Stella
 Open `game.bin`. Stella detects the paddle controller by itself. Click to start; F2 is RESET.
+On the title screen, F1 (SELECT) picks the level to start at, 1 to 8.
 
 - Default: move the mouse right for up, left for down.
 - Up/down mouse movement: `stella -lc PADDLES_IAXDR game.bin`
@@ -22,6 +23,11 @@ A ball you hit bounces off the paddle and flies away to the right.
 - Single block: one note.
 - Two to four blocks in a row: quick notes.
 - Long bar: a held note. Keep the paddle on it until it is absorbed.
+- Ship: waits on the right, then dives at double speed.
+- Fast block: comes in at double speed.
+- Invader: marches one jump per sixteenth note, and up and down.
+- Chord: three long bars together. The paddle grows to cover them; aim for the
+  middle one.
 - White block at 45 degrees: bounces off the walls on its way in.
 - White block coming straight in: flies back out in an arc when hit, and
   returns at another height eight steps later. Catch it again.
@@ -36,7 +42,24 @@ The game ends when it runs out.
 **Levels:** each level is one song. It closes with a short melody over F, G and
 C chords while the music slows down, then a last chord. After it, every row that
 lights up is worth 10 points; each miss leaves one row dark, and a perfect song
-earns 100 more. Levels get faster and busier up to level 6.
+earns 100 more. Levels get
+faster up to level 8. Energy is full again at the start of each level.
+
+**Waves:** every four bars the kind of ball changes. `WaveTab` in `game.asm`
+lists the waves of levels 1 to 7; from level 8 they are picked at random.
+
+**Scales:** C major pentatonic, A minor, D dorian, C major, A harmonic minor,
+A blues, then round again.
+
+## Tester
+`tester/tester.py` runs the ROM in a simulator with a computer player. It needs
+Python with `py65`, and `game.sym` next to the ROM (add `-sgame.sym` when building).
+
+    START=7 python3 tester/tester.py game.bin 3000 1 human 9
+
+That plays 3000 frames of level 7 like a person with a mouse: a reaction delay, a
+top speed of 9 lines a frame and imperfect aim. `bot` in place of `human` plays
+perfectly. It reports misses per wave, frame lengths and drawing errors.
 
 **Title screen:** the last score (yellow) alternates with the high score (red).
 The high score lasts until the console is switched off.
