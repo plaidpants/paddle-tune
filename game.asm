@@ -87,7 +87,6 @@ S_FINAL   = 6           ; final score after a lost game
 
 BLOCK_Y   = 5           ; first ball line inside a row
 BLOCK_H   = 11
-PAD_WIDE  = 100         ; paddle height for chords; PadTab has the others
 PAD_X     = 16
 HIT_X     = PAD_X+4     ; a ball touches the paddle here
 LEAD      = 9           ; steps from launch to paddle
@@ -133,7 +132,6 @@ ARC_STEPS = 8           ; time from a hit to the return
 M_DIAG    = 0           ; coming in at 45 degrees
 M_ARC     = 1           ; arc ball coming in
 M_BOUNCE  = 2           ; arc ball in its arc
-M_AWAY    = 3           ; flying away for good
 
 ; EndTyp, how a song closes
 E_LONG    = 0           ; slows down, long note, the chord runs up
@@ -224,6 +222,7 @@ ShNew     = Digs+28     ; the last one launched: bit 1 to 6 = there is a note so
 ShCur     = Digs+29     ; the same for the one at the paddle,
 ChRow     = Digs+30     ; its lowest row, or NONE,
 ChMask    = Digs+31     ; and the notes that can be hit at once, as in ArpM
+WideH     = P0X+10      ; how high it is then
 CARTRAM   = Digs+32
 JudgeS    = VKind       ; Pend and PendRow meanwhile (shared notes only)
 
@@ -282,7 +281,7 @@ ArcDY   ds 2            ; its movement per frame
 ArcUp   ds 1            ; 0 high arc, 1 lower, 2 downwards
 ArcQ    ds 1            ; composer: beats still taken up by the arc ball
 ArcRow  ds 1            ; composer: row it will be in
-AwayV   ds 1
+ArcV    ds 1            ; arc ball: half its movement down in the last frame
 FlyX    ds 3            ; short notes bouncing away: position, or NONE
 FlyRow  ds 3
 FlyI    ds 1            ; the one shown last
@@ -316,7 +315,7 @@ SpT     = ArcB+1        ; wait before the title starts again
 SpY     = ArcDY         ; block that was hit: line, $80 = none
 SpBX    = ArcDY+1       ; and position
 SpTune  = ArcRow        ; on the final score screen: 1 = new high score
-SpCol   = AwayV
+SpCol   = ArcV
 Temp    = PadGfx        ; shared with the kernel
 Temp2   = RowEnd
 Temp3   = Row
@@ -383,16 +382,21 @@ Progs{1}   .byte 0,1,2,3           ; in C: C  Am F  G
         endm
 
 ; --- the same bytes sit in every bank, so switching is safe -----------
-STUBS   = $FF92
-CallDia = STUBS                 ; bank 0: the white ball
-CallX   = STUBS+10              ; bank 1 calls bank 4, Y = what
+STUBS   = $FF88
+CallM   = STUBS                 ; bank 1 calls bank 6, Y = what
+CallDia = STUBS+10                 ; bank 0: the white ball
+CallX   = STUBS+20              ; bank 1 calls bank 4, Y = what
 VS_OS   = 31                    ; overscan time with two scores
-CallDg1 = STUBS+20              ; bank 1 calls the score display in bank 2
-CallDig = STUBS+42                 ; bank 0 calls the final score in bank 2
-CallCmp = STUBS+52              ; bank 1 calls the composer in bank 3
+CallDg1 = STUBS+30              ; bank 1 calls the score display in bank 2
+CallDig = STUBS+52                 ; bank 0 calls the final score in bank 2
+CallCmp = STUBS+62              ; bank 1 calls the composer in bank 3
         mac BANK_ENDS
-        org {1}+$F92
+        org {1}+$F88
         rorg STUBS
+        sta $FFFA
+        jsr Extra6
+        sta $FFF5
+        rts
         sta $FFF8
         jsr ExtraVB
         sta $FFF4
@@ -571,7 +575,7 @@ VbDone  sta HMCLR               ; would cancel the fine positioning
         lda INTIM
         cmp #40                 ; (ran out)
         bcs WaitVB
-        cmp #17
+        cmp #18
         bcc WaitVB
         ldy #1
         jsr CallDia
@@ -706,7 +710,7 @@ GameDone                        ; time left: start with the next picture
         lda INTIM
         cmp #40                 ; (ran out)
         bcs WaitOS
-        cmp #16
+        cmp #18
         bcc NoLook
         lda RD+RobE             ; a computer looks for the next note, once a
         bpl NoLook              ; step
@@ -799,7 +803,7 @@ RowKill lda #0
         beq Empty
 RowsX   stx RowAt
         rts
-RowsVB  lda #8                  ; (short of time: what is left keeps the
+RowsVB  lda #9                  ; (short of time: what is left keeps the
         sta WR+RowMin           ; picture of the last frame)
         ldx RowAt
         bpl RowsLp
@@ -1481,10 +1485,14 @@ JudgeTw lda Pend
 JudgeOk lda RD+LateR
         bmi JudgeWh
         jsr LateIn
-JudgeWh jsr WhiteB
-        lda INTIM               ; two hits in one frame may leave no time: then
+JudgeWh lda INTIM               ; two hits in one frame may leave no time: then
         cmp #5                  ; the sound stays as it is until the next frame
-        bcc SndSkip
+        bcs SndTime
+        cmp #2                  ; hardly any: nothing else either
+        bcs SndSkip
+SndNone jmp GameX
+SndTime cmp #60
+        bcs SndNone             ; (it has run out)
         jsr Sound
 SndSkip
         jsr Fliers
@@ -1508,7 +1516,7 @@ GameDsp lda Playing             ; the score display: first the digits, then the
         cmp #5
         bne GameNoD
         lda INTIM               ; (none left: in the next step)
-        cmp #8
+        cmp #10
         bcc GameNoD
         cmp #40
         bcs GameNoD
@@ -1590,15 +1598,15 @@ InTitle ldy #12                 ; bank 4 looks at the switches
         jmp StartSong           ; enough work for this frame
 ; The paddle's height: less on later levels, 4 more for each step of the
 ; multiplier, and enough for all three notes while chords are about.
-ReadPad lda RD+WideT
-        beq PadThin
-        lda #PAD_WIDE
-        bne PadGoal
-PadThin ldx Level
-        ldy Mult
-        lda PadTab,x
-        clc
-        adc PadPlus-1,y
+ReadPad ldy Phase               ; two players, each on their own: no time in
+        dey                     ; the frame with the hits
+        bne ReadPd1
+        lda RD+Two
+        bpl ReadPd1
+        ldx PadH2
+        jmp PadH2X
+ReadPd1 ldy Mult
+        jsr PadWant
 PadGoal cmp PadH                ; change it smoothly
         beq PadHOk
         bcc PadLess
@@ -1609,15 +1617,8 @@ PadLess dec PadH
 PadHOk  lda PadH
         ldy RD+Two
         bpl PadH2Ok
-        lda RD+WideT            ; the second player's, in the same way
-        beq PadThi2
-        lda #PAD_WIDE
-        bne PadGoa2
-PadThi2 ldx Level
-        ldy Mult+1
-        lda PadTab,x
-        clc
-        adc PadPlus-1,y
+        ldy Mult+1              ; the second player's, in the same way
+        jsr PadWant
 PadGoa2 ldx PadH2
         sta Temp4
         cpx Temp4
@@ -1712,6 +1713,20 @@ PadOk   clc                     ; average with the last frame to stop jitter
         lda Temp4
 PadSet  rts
 
+; height of a paddle with multiplier Y. For a chord it is as high as that one
+; needs, but at least a bit higher than usual
+PadWant ldx Level
+        lda PadTab,x
+        clc
+        adc PadPlus-1,y
+        ldy RD+WideT
+        beq PadWanX
+        adc #8
+        cmp RD+WideH
+        bcs PadWanX
+        lda RD+WideH
+PadWanX rts
+
 ; the same for a computer: at most 5 lines a frame towards that
 RobCalc sec
         sbc Temp
@@ -1802,7 +1817,7 @@ ClkVs3  sec
 ClkNewC cmp #4
         bne ClkNew2
         ldy #6                  ; the song's speed
-        jsr CallX
+        jsr CallM
         jmp ClkSub
 ClkNew2 cmp #3                  ; compose one frame later, to share the load,
         bcc ClkCmp              ; and the slowest parts on the one after
@@ -2008,9 +2023,6 @@ AdvDue2 tya                     ; the second one in this step
 AdvDia  lda DiagD
         cmp #$80
         beq AdvEnd
-        ldy ArcMode
-        cpy #M_AWAY
-        beq AdvEnd
         dec DiagD
         beq AdvDia1
         bpl AdvEnd
@@ -2215,13 +2227,15 @@ DiagHit lda ArcMode
         ldy #8                  ; diagonal: bank 4 sees to it
         jsr CallX
         jmp HitCnt
-DiagLst lda #M_AWAY             ; an arc ball bounces away
+DiagLst lda #0                  ; an arc ball bounces away: like a diagonal one
         sta ArcMode
-        lda #-4
-        ldy DiagRow
-        bpl AwaySet
-        lda #4
-AwaySet sta AwayV
+        lda #$10
+        sta WR+DiagS
+        txa
+        cpx #6
+        bcc *+4
+        ora #$80                ; from the upper rows downwards
+        sta DiagRow
         jmp HitCnt
 
 HitRow  cpy #K_BAR
@@ -2554,38 +2568,6 @@ GameOver
         jsr PlayNote
         lda #1
         sta Dec0
-        rts
-
-; --- the white ball after a hit ---------------------------------------
-WhiteB  lda DiagD
-        cmp #$80
-        beq WhiteX
-        lda ArcMode
-        cmp #M_AWAY
-        beq Away                ; bank 0 moves it otherwise
-WhiteX  rts
-Away    lda DiagX
-        clc
-        adc #4
-        cmp #153
-        bcc AwayOn
-        lda #$80
-        sta DiagD
-        rts
-AwayOn  sta DiagX
-        lda DiagY
-        clc
-        adc AwayV
-        cmp #BLOCK_Y
-        bcc AwayTrn
-        cmp #166
-        bcc AwayY
-AwayTrn lda #0                  ; bounce off a wall
-        sec
-        sbc AwayV
-        sta AwayV
-        lda DiagY
-AwayY   sta DiagY
         rts
 
 AddFly  ldy #2
@@ -3620,12 +3602,16 @@ NoFlM   lda RD+Two
         cpy #S_FINAL
         beq ColOne
         stx BlCol
-        ldx #COL_PAD            ; white, or the short note that bounces off
+        ldx #COL_PAD
+        lda DiagRow             ; the row where the white block is due, or the
+        and #15                 ; short note that bounces off
+        tay
         lda DiagY
         cmp #FIELD_H
-        bcc ColOne2
+        bcc ColRow
         ldy BlRow
         bmi ColOne2
+ColRow
         lda RD+ColR,y
         tax
         jmp ColOne2
@@ -4317,7 +4303,6 @@ EvDiag  lda #LEAD
         lda #0
         sta ArcMode
         sta ArcN
-        sta AwayV
         sta WR+DiagS
         lda Temp4
         cmp #K_ARC
@@ -4576,12 +4561,20 @@ MidUp   inx
         dec Shp+1
         beq MidEnd
 MidUpNo ldy Temp4
-        bpl MidUp
-MidNo   ldy Temp3
+        lda INTIM               ; (time to look any further?)
+        cmp #5
+        bcs MidUp
+        bcc MidEnd
+MidNo   lda INTIM               ; no time to look any further?
+        cmp #11
+        bcc MidNone
+        cmp #60
+        bcs MidNone
+        ldy Temp3
         iny
         cpy #5
         bcc MidLp
-        ldx RD+MidQ             ; none: the row that was asked for
+MidNone ldx RD+MidQ             ; none: the row that was asked for
         stx Note
         lda RD+Two              ; two on their own, and other long notes are on
         and RD+VFull            ; the screen: a short one
@@ -4592,8 +4585,24 @@ MidNo   ldy Temp3
         rts
 MidOne  lda #K_BAR
         rts
-MidEnd  lda RD+ShNew
+MidEnd  lda RD+ShNew            ; two notes: at most 3 rows apart, three: 5
         beq MidNo
+        cmp #$10
+        bcc MidEnd1
+        sec
+        sbc #1
+        and RD+ShNew
+        beq MidNo
+        sta Temp4
+        lda RD+ShNew
+        cmp #$40
+        bcc MidEnd1
+        lda Temp4
+        sec
+        sbc #1
+        and Temp4
+        beq MidNo
+MidEnd1
         lda #LEAD+6
         sta WR+WideT
         lda Shp                 ; 3 or 4 steps long
@@ -4946,7 +4955,7 @@ ExtNo1
         jmp XCho
         dey
         bne *+5
-        jmp Drift
+        jmp XFlyR               ; (free)
         dey
         bne *+5
         jmp ClearX
@@ -5276,9 +5285,6 @@ ScnPos  ldy RD+ColL
         jsr ScnPut
 ScnNo   dex
         bpl ScnLp
-        ldx ArcMode             ; the white ball
-        cpx #M_AWAY
-        beq ScnDiaX
         lda RD+DiagS
         and #3
         tay
@@ -5438,77 +5444,6 @@ ScnFar  sec                     ; distance from line A to the first
         adc #1
         rts
 ScnStep .byte 0, 1,2,3,4,    1,  0, 0,  0,  1,   1,   1,    0,    1,   1,    1
-Drift   ldy #0                  ; for the pairs: how crowded is it?
-        ldx #ROWS-1
-        stx Temp
-DrfCnt  lda Kind,x
-        beq DrfFree
-        iny
-        cmp #K_FLY|LONGFLY      ; (bouncing off)
-        bcs DrfLong
-        and #15
-        cmp #K_FLY
-        beq DrfFree
-        cmp #K_BAR
-        bcc DrfFree
-DrfLong ror Temp                ; a long note (or one of the later kinds)
-DrfFree dex
-        bpl DrfCnt
-        tya
-        bit Temp
-        bpl *+4
-        ora #$80
-        sta WR+VFull
-        lda BStep               ; just before a beat, and not in the closing bars
-        and #3
-        cmp #3
-        bne DriftX
-        lda BBar
-        cmp #8
-        bcs DriftX
-        lda Vol0                ; a long note is sounding?
-        beq Drift1
-        lda Dec0
-        cmp #2
-        bcc DriftX
-Drift1
-        lda DiagD
-        cmp #$80
-        beq DriftOn
-        lda ArcMode
-        cmp #M_BOUNCE
-        beq DriftX
-DriftOn lda RD+WaveB
-        lsr
-        lsr
-        lsr
-        tax
-        ldy Level
-        lda WaveTmp,x
-        clc
-        adc Tempo3,y
-        clc
-        adc Sects
-        sec
-        sbc #1
-        cmp #BEAT_MIN
-        bcs Drift2
-        lda #BEAT_MIN
-Drift2 cmp RD+TempoB
-        beq DriftX
-        lda RD+TempoB
-        bcs DriftUp
-        sbc #0                  ; carry is clear: one less
-        bcs Drift3
-DriftUp adc #0                  ; carry is set: one more
-Drift3 sta WR+TempoB
-DriftX  rts
-
-; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
-WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1
-Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
-        .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
-
 RowYX   ROW_LINES
 ; ----------------------------------------------------------------------
 ; The white blocks, for bank 0: a diagonal set, or one in an arc
@@ -5584,14 +5519,38 @@ XDiag   lda DiagD
         cmp #$80
         beq NoDiag
         ldy ArcMode
-        cpy #M_AWAY
-        beq DiagX1              ; the game bank moves it
         cpy #M_BOUNCE
         bne DiagStr
         cmp #0
-        beq DiagStr             ; back at the paddle
-        bmi DiagStr
+        beq ArcPast
+        bmi ArcPast
         jmp InArc
+; an arc ball that was missed goes on the way it came
+ArcPast lda DiagY
+        cmp #FIELD_H
+        bcs ArcGone
+        lda DiagX
+        sbc #2-1                ; carry is clear
+        cmp #5
+        bcc ArcGone
+        sta DiagX
+        lda DiagY
+        clc
+        adc ArcV
+        cmp #BLOCK_Y
+        bcc ArcTurn
+        cmp #166
+        bcs ArcTurn
+        sta DiagY
+        rts
+ArcTurn lda #0                  ; back from the wall
+        sec
+        sbc ArcV
+        sta ArcV
+        rts
+ArcGone lda DiagD               ; it can still be caught in this step
+        bne DiagOff
+        beq DiagHid
 DiagStr asl
         asl
         asl
@@ -5615,7 +5574,7 @@ DiagStr asl
 
 ; A set of 1 to 3 diagonal blocks, one step apart on the same way. Each one
 ; that was hit flies back to the right, the way it would have gone on behind
-; the paddle, but mirrored. After the last one they all speed up.
+; the paddle, but mirrored.
 XSet    lda RD+DiagS
         and #3
         tax                     ; the last one
@@ -5627,15 +5586,15 @@ XSet    lda RD+DiagS
 SetLst  lda RD+DiagS
         and HitBit,x
         beq SetCome
-SetOut  lda AwayV
-        clc
-        adc #3
-        sta AwayV
-        jsr DiaPos
-        lda Temp5
-        cmp #133
-        bcc SetCome
-        jmp SetEnd              ; all of them are gone
+SetOut  jsr DiaPos
+        ldy #20                 ; all of them are gone?
+        lda RD+DiagS
+        and #$70
+        beq *+4
+        ldy #133
+        cpy Temp5
+        bcs SetCome
+        jmp SetEnd
 SetCome lda RD+DiagS            ; who is shown by what? See SetHow
         and #3
         beq SetHow1             ; a single one
@@ -5815,10 +5774,6 @@ DpPast  eor #$FF
         asl
         clc
         adc Sub
-        clc
-        adc AwayV
-        bcc *+4
-        lda #$FF
         sta Temp5
         lda RD+DiagS
         and HitBit,x
@@ -5911,7 +5866,9 @@ PicTab    .byte P_UP32,P_UP32,P_UP32,P_UP21,P_UP21,P_UP21
 
 ; In its arc: a table gives the way out and back, another the height,
 ; added to a steady move from the old row to the new one.
-InArc   ldx RD+TempoB
+InArc   lda DiagY
+        sta Temp2
+        ldx RD+TempoB
         lda ArcT+1
         clc
         adc ArcLo0-BEAT_MIN,x
@@ -5945,12 +5902,19 @@ ArcOk   sta ArcT
 ArcHigh eor #$FF                ; upwards
         sec
         adc ArcB
-        sta DiagY
-        rts
+        jmp ArcSetY
 ArcDown clc
         adc ArcB
-        sta DiagY
-        rts
+ArcSetY sta DiagY
+        ldy ArcT
+        iny
+        beq ArcSetX             ; it waits for its step
+        sec
+        sbc Temp2
+        cmp #$80
+        ror
+        sta ArcV
+ArcSetX rts
 
         align 256
 ArcX
@@ -6211,7 +6175,7 @@ XNew    jsr ClearX
         sta FlashH
         sta FlashM
         sta Timer
-        lda PadTabX
+        lda #44                 ; as in PadTab
         sta PadH
         sta PadH2
         lda #ENERGY
@@ -6387,8 +6351,6 @@ SectTab .byte 2,2,2,2,2,2,3,3,3,3
         .byte 3,3,3,3,3,3,3,3,3,3,3,3,3,3
 TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
-PadTabX .byte 44,42,40,38,37,36,35,34,33,32   ; height of the paddle
-        .byte 31,30,29,28,27,26,25,24,23,22,20,18,16,14
         echo "Bank 4 left:", STUBS-*
         BANK_ENDS $5000
         org $6000
@@ -6667,6 +6629,135 @@ ShapeTb
         org $7000
         rorg $F000
         ds 256,$FF
+
+; ======================================================================
+; BANK 6: the song's speed and the height of the paddles
+; ======================================================================
+Extra6
+Drift   lda RD+WideT            ; how high does the paddle have to be?
+        beq DrfPair
+        lda INTIM               ; (no time: as before)
+        cmp #12
+        bcc DrfPair
+        cmp #40
+        bcs DrfPair
+        ldy #0
+        sty Temp2               ; the chord that comes: its highest row, and
+        sty Temp3               ; how many rows it covers
+        ldx #ROWS-1
+DrfChLp lda Kind,x
+        beq DrfChNx
+        and #CHORD|15|$80
+        cmp #K_CHO
+        beq DrfTop
+        cmp #CHORD|K_BAR
+        bne DrfChNx
+        lda Dist,x              ; (not the one at the paddle)
+        beq DrfChNx
+        lda Temp2
+        beq DrfChNx
+        stx Temp3
+        sbc Temp3               ; carry is set
+        sta Temp3
+        lda #0
+        sta Temp2
+        beq DrfChNx
+DrfTop  lda Temp2
+        bne DrfChNx
+        lda Dist,x
+        beq DrfChNx
+        stx Temp2
+DrfChNx dex
+        bpl DrfChLp
+        ldx RD+ChRow            ; and for the one that is there
+        bmi DrfCh2
+        lda Kind,x
+        beq DrfCh2
+        lda RD+ShCur
+        lsr
+DrfCh1  beq DrfCh2
+        iny
+        lsr
+        bpl DrfCh1              ; always
+DrfCh2  cpy Temp3
+        bcs *+4
+        ldy Temp3
+        lda WideTab,y
+        sta WR+WideH
+DrfPair ldy #0                  ; for the pairs: how crowded is it?
+        ldx #ROWS-1
+        stx Temp
+DrfCnt  lda Kind,x
+        beq DrfFree
+        iny
+        cmp #K_FLY|LONGFLY      ; (bouncing off)
+        bcs DrfLong
+        and #15
+        cmp #K_FLY
+        beq DrfFree
+        cmp #K_BAR
+        bcc DrfFree
+DrfLong ror Temp                ; a long note (or one of the later kinds)
+DrfFree dex
+        bpl DrfCnt
+        tya
+        bit Temp
+        bpl *+4
+        ora #$80
+        sta WR+VFull
+        lda BStep               ; just before a beat, and not in the closing bars
+        and #3
+        cmp #3
+        bne DriftX
+        lda BBar
+        cmp #8
+        bcs DriftX
+        lda Vol0                ; a long note is sounding?
+        beq Drift1
+        lda Dec0
+        cmp #2
+        bcc DriftX
+Drift1
+        lda DiagD
+        cmp #$80
+        beq DriftOn
+        lda ArcMode
+        cmp #M_BOUNCE
+        beq DriftX
+DriftOn lda RD+WaveB
+        lsr
+        lsr
+        lsr
+        tax
+        ldy Level
+        lda WaveTmp,x
+        clc
+        adc Tempo3,y
+        clc
+        adc Sects
+        sec
+        sbc #1
+        cmp #BEAT_MIN
+        bcs Drift2
+        lda #BEAT_MIN
+Drift2 cmp RD+TempoB
+        beq DriftX
+        lda RD+TempoB
+        bcs DriftUp
+        sbc #0                  ; carry is clear: one less
+        bcs Drift3
+DriftUp adc #0                  ; carry is set: one more
+Drift3 sta WR+TempoB
+DriftX  rts
+
+; paddle height for a chord, by the distance from its lowest to its highest row
+WideTab .byte 0,42,54,68,84,98,110
+; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
+WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1
+Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
+        .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
+
+        echo "Bank 6 left:", STUBS-*
         BANK_ENDS $7000
         org $8000
         rorg $F000
