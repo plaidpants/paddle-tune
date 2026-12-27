@@ -17,7 +17,7 @@
 ; The field has 11 rows, one per note, each 16 lines high:
 ;   player 1 + missile 1  the balls of a row, moved again for every row
 ;   player 0              the paddle
-;   missile 0             the 45 degree ball, free to cross the rows
+;   missile 0             the 45 degree or arc ball, free to cross the rows
 ;   playfield             a black strip at the far left that hides balls
 ;                         as the paddle absorbs them
 ; ---------------------------------------------------------------------
@@ -47,6 +47,8 @@ NO_DIAG   = $F0
 ; ball kinds: 1-4 = that many short notes in a row
 K_BAR     = 5           ; long note, 3 steps long
 K_DIAG    = 6           ; 45 degree ball
+K_ARC     = 7           ; flies out in an arc when hit, and comes back
+ARC_STEPS = 4           ; time from a hit to the return
 UNMASK    = $80         ; in Kind: let the ball be seen left of the paddle
 
 COL_WALL0 = $04
@@ -91,6 +93,9 @@ DiagY   ds 1
 DiagD   ds 1            ; steps until due
 DiagRow ds 1            ; row, bit 7 = comes from below
 DiagX   ds 1
+ArcMode ds 1            ; 0 = 45 degree ball, 1 = arc ball coming, 2 = in its arc
+ArcN    ds 1            ; returns left
+ArcFrom ds 1            ; row it was last hit in
 Pend    ds 1            ; note due now: kind, 0 = none
 PendRow ds 1
 Vol0    ds 1            ; melody volume * 4
@@ -643,7 +648,18 @@ Hit     lda NoteC,x
         sta FlashH
         cpy #K_DIAG
         bne HitRow
-        lda #$80                ; the 45 degree ball is gone at once
+        lda ArcN
+        beq DiagHit
+        dec ArcN                ; arc ball: send it out again
+        lda #2
+        sta ArcMode
+        stx ArcFrom
+        lda ArcTo,x
+        sta DiagRow
+        lda #ARC_STEPS
+        sta DiagD
+        bne HitCnt
+DiagHit lda #$80                ; otherwise it is gone at once
         sta DiagD
         bne HitCnt
 HitRow  lda Kind,x              ; hide it behind the paddle
@@ -672,8 +688,11 @@ HitCnt  lda #0
 
 Miss    lda Pend
         cmp #K_DIAG
+        bne MisBar
+        lda #0
+        sta ArcN                ; a missed arc ball does not come back
         beq MisCnt
-        cmp #K_BAR
+MisBar  cmp #K_BAR
         bne MisRow
         lda #6                  ; let go of a long note: cut it short
         sta Dec0
@@ -771,17 +790,19 @@ DoEvent sta Temp4
         and #7
         beq CmpEnd              ; a rest
         cmp #K_DIAG
-        bne EvOk
-        ldx DiagD               ; one 45 degree ball at a time
+        bcc EvOk
+        ldx DiagD               ; one 45 degree or arc ball at a time
         cpx #$80
         beq EvOk
+        lda #4
+        sta Wait
         lda #1
 EvOk    sta Temp4
         jsr NextNote
         ldx Note
         lda Temp4
         cmp #K_DIAG
-        beq EvDiag
+        bcs EvDiag
         sta Kind,x
         lda #LEAD
         sta Dist,x
@@ -792,6 +813,26 @@ EvDiag  lda #LEAD
         and #$80
         ora Note
         sta DiagRow
+        lda #0
+        sta ArcMode
+        sta ArcN
+        lda Temp4
+        cmp #K_ARC
+        bne EvDone
+        lda Note
+        sta DiagRow
+        inc ArcMode
+        lda Wait                ; 8 steps: 1 return, 12 steps: 2 returns
+        lsr
+        lsr
+        tay
+        dey
+        sty ArcN
+ArcEnd  ldx Note                ; carry on from the row it ends in
+        lda ArcTo,x
+        sta Note
+        dey
+        bne ArcEnd
 EvDone  ldx Temp4
         lda TightTab,x          ; how far may the next ball be?
         bne EvTight
@@ -1117,7 +1158,13 @@ Diagonal
         lda DiagD
         cmp #$80
         beq NoDiag
-        asl
+        ldy ArcMode
+        cpy #2
+        bne DiagStr
+        cmp #0
+        beq DiagStr             ; back at the paddle
+        bpl InArc
+DiagStr asl
         asl
         asl
         asl
@@ -1144,7 +1191,10 @@ DiagOn  cmp #160
         sbc #HIT_X
         bcs DiagFar
         lda #0
-DiagFar sta Temp                ; pixels to go = half lines to go
+DiagFar ldy ArcMode
+        beq DiagAng
+        lda #0                  ; an arc ball comes in straight
+DiagAng sta Temp                ; pixels to go = half lines to go
         lda DiagRow
         and #15
         tax
@@ -1174,6 +1224,50 @@ FoldOk  cpy #0
         adc #81
 DiagSet asl
         adc #BLOCK_Y
+        sta DiagY
+        rts
+
+; In its arc: out and back sideways along a parabola, while it moves
+; evenly from the row it was hit in to the row it will return to.
+InArc   eor #$FF
+        clc
+        adc #ARC_STEPS+1        ; steps since the hit
+        asl
+        asl
+        asl
+        asl
+        adc Sub
+        sta Temp                ; 0 to 63
+        tay
+        lda ArcX,y
+        clc
+        adc #HIT_X+1            ; missiles sit one pixel left of players
+        sta DiagX
+        lda ArcFrom
+        sec
+        sbc DiagRow             ; rows to go down
+        php
+        bcs ArcDn
+        eor #$FF
+        adc #1
+ArcDn   tay
+        lda #0                  ; rows * 16 lines * Temp/64
+ArcMul  clc
+        adc Temp
+        dey
+        bne ArcMul
+        lsr
+        lsr
+        ldx ArcFrom
+        plp
+        bcs ArcAdd
+        eor #$FF                ; moving up: subtract
+        sec
+        adc RowY,x
+        sta DiagY
+        rts
+ArcAdd  clc
+        adc RowY,x
         sta DiagY
         rts
 
@@ -1233,6 +1327,13 @@ Steps   .byte 1,-1,2,-2,1,-1,3,-3
 Offs    .byte 0,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6,7,-7,8,-8,9,-9,10,-10
 OFFS    = *-Offs
 
+ArcX                            ; distance from the paddle in an arc
+X       set 0
+        repeat 64
+        .byte X*(64-X)/16
+X       set X+1
+        repend
+
 ; Pixels moved after each frame of a step.  8 frames, -, 6 and 7 frames
 SubTab  .byte 0,2,4,6,8,10,12,14
         .byte 0,0,0,0,0,0,0,0
@@ -1242,8 +1343,8 @@ TempoTab .byte 8,7,6
 
 Notes   .byte 0,1,2,3,4,3               ; steps each kind lasts
 Copies  .byte $30,$30,$31,$33,$3B       ; for 0 to 4 balls on screen
-DecTab  .byte 0,2,6,6,6,0,2             ; how fast each kind fades
-TightTab .byte 0,0,1,0,1,1,0
+DecTab  .byte 0,2,6,6,6,0,2,2           ; how fast each kind fades
+TightTab .byte 0,0,1,0,1,1,0,0
 
         align 256
 ; The C major pentatonic notes that the TIA can play within 17 cents.
@@ -1252,6 +1353,7 @@ TightTab .byte 0,0,1,0,1,1,0
 NoteC   .byte 12, 12, 12, 12, 12,  4,  4,  4,  4,  4,  4
 NoteF   .byte 23, 19, 17, 15, 11, 29, 26, 23, 19, 17, 14
 RowCol  .byte $86,$98,$A8,$B8,$C8,$D8,$1A,$2A,$3A,$4A,$5A
+ArcTo   .byte 3,4,5,5,1,8,3,4,5,7,7      ; row an arc ball returns to
 IdleTab .byte 2,3,4,5,6,7,6,5,4,3,2
 
 RowY                            ; top line of the ball in each row
@@ -1280,12 +1382,12 @@ Progs   .byte 0,1,2,3           ; C  Am F  G
         .byte 0,3,1,2           ; C  G  Am F
         .byte 2,3,1,0           ; F  G  Am C
 
-; Rhythm cells of 4 steps. Each event is (steps << 4) | kind.
-Cell1   .byte $41,$21,$22,$43,$44,$45,$46,$20
-Cell2   .byte $00,$21,$21,$00,$00,$00,$00,$21
-CellPick .byte 0,0,0,0,0,1,1,1,2,2,3,3,4,5,6,6
-        .byte 0,0,1,1,1,1,2,2,2,3,3,4,5,6,6,7
-        .byte 1,1,1,2,2,2,2,3,3,4,4,5,6,6,7,7
+; Rhythm cells of 4 steps, or 8 and 12 for the arc ball. Each event is (steps << 4) | kind.
+Cell1   .byte $41,$21,$22,$43,$44,$45,$46,$20,$87,$C7
+Cell2   .byte $00,$21,$21,$00,$00,$00,$00,$21,$00,$00
+CellPick .byte 0,0,0,0,1,1,1,2,2,3,3,4,5,6,8,8
+        .byte 0,0,1,1,1,2,2,2,3,3,4,5,6,8,9,7
+        .byte 1,1,1,2,2,2,3,3,4,4,5,6,8,9,9,7
 
 ; Backing track for each level: 1 kick, 2 snare, 3 hat, 4 bass
 Beats   .byte 1,0,0,0,4,0,4,0,1,0,4,0,4,0,0,0
