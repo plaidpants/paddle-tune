@@ -92,6 +92,18 @@ PAD_X     = 16
 HIT_X     = PAD_X+4     ; a ball touches the paddle here
 LEAD      = 9           ; steps from launch to paddle
 GRACE     = 4           ; frames after the beat in which a hit counts
+; pictures of player 0, see Pics
+P_ONE     = 0
+P_UP32    = 1
+P_UP21    = 2
+P_UP11    = 3
+P_SIDE    = 4
+P_DOWN11  = 5
+P_DOWN21  = 6
+P_DOWN32  = 7
+P_DOWN0   = 8
+P_DOWN8   = 9
+P_UP8     = 10
 NO_DIAG   = $F0
 ROW_TIME  = 10          ; timer ticks for the slowest row and some empty ones
 FLY       = 5           ; pixels per frame of a ball that was hit
@@ -113,7 +125,7 @@ K_OUT     = 15          ; a part of it on its way out; turns into kind 1
 CHORD     = $40         ; in Kind: the lowest note of a chord
 LOOSE     = $80         ; in Kind: a long note that was missed or left over from
                         ; a chord. It bounces off whatever paddle it meets
-LONGFLY   = $80         ; in Kind: K_FLY is a long note
+LONGFLY   = $80         ; in Kind: K_FLY is a long note that the paddle takes in
 OWN2      = $40         ; in Kind, two-colour levels: player 2 has to hit it
 ARC_STEPS = 8           ; time from a hit to the return
 
@@ -157,11 +169,10 @@ P0G       = P0X+2       ; bounces away
 M0X       = P0X+3       ; the same for missile 0, with one player
 M0Y       = P0X+4
 DiagS     = P0X+5       ; a set of diagonal blocks: how many follow the first
-                        ; one; bit 7: a missed one still flies ahead of it
+                        ; one; bits 4 to 6: block 1 to 3 was hit
 ColL      = P0X+6       ; not 0: two colours, one for each player
 Drum0     = P0X+8       ; voice 0: place in the drum tables, 0 = no drum
 DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum
-Hold      = P0X+10      ; frames that a long note goes on at full volume
 LateR     = P0X+7       ; a long note was caught late: row, bit 6 = by player 2
 ScOfs     = ROWS*7      ; this level's scale: offset in ScaleF and ChordTab,
 ScB       = ScOfs+1     ; in BassF,
@@ -896,43 +907,7 @@ RowDivJ jmp RowDive
 RowMrcJ jmp RowMrch
 RowOutJ jmp RowOut
 ; A chord's notes look the same: copy the last one if it came with this one.
-RowBarJ lda Kind,x
-        and #4
-        bne RowBarC
-        lda Dist,x              ; it was hit and flies off
-        clc
-        adc #FLY
-        cmp #160
-        bcc RowBarF
-        cmp #168                ; (more than that is negative)
-        bcs RowBarF
-        jmp RowKill
-RowBarF sta Dist,x
-        ldy Shp
-        bmi RowBarK
-        jsr RowNear
-        bcc RowBarS
-        ldy RD+ShNew
-        bmi RowBarK
-        jsr RowNear
-        bcc RowBarS
-RowBarK jmp RowBar1
-; row X flies off a few pixels from row Y, and is as long? Then put it at
-; the same place. Carry clear: yes
-RowNear lda Kind,x
-        eor Kind,y
-        and #$34
-        cmp #1
-        bcs RowNeaR
-        lda Dist,x
-        sbc Dist,y              ; (one less)
-        adc #8
-        cmp #16
-        bcs RowNeaR
-        lda Dist,y
-        sta Dist,x
-RowNeaR rts
-RowBarC lda Dist,x              ; at the paddle each is on its own
+RowBarJ lda Dist,x              ; at the paddle each is on its own
         bmi RowBar2
         bne RowBarT
         lda Kind,x
@@ -948,7 +923,7 @@ RowBarT ldy Shp
         bne RowBar1
 RowBarS lda Kind,x
         eor Kind,y
-        and #$34                ; same length, and both coming or both leaving?
+        and #$30                ; same length?
         bne RowBar1
         lda RD+PosP,y
         sta WR+PosP,x
@@ -1113,13 +1088,13 @@ PutClip lda ShapeLo,y
 
 ; --- long note: a player of up to 32 pixels in 8 columns, and 8 pixels
 ;     of missile that mark the end. The longer ones have a gap there. --
-RowBar  lda Kind,x
-        and #4
-        bne RowBarN
-        lda Dist,x
-        jmp RowBarP
-RowBarN jsr X16
-RowBarP sta Temp2               ; x, negative when it is far past the paddle
+RowBar  jsr BarGet
+        ldy Dist,x
+        beq BarHere
+        bmi BarHere
+        jmp BarIn
+BarGet  jsr X16
+        sta Temp2               ; x, negative when it is far past the paddle
         lda Kind,x
         and #$30
         tay
@@ -1128,14 +1103,7 @@ RowBarP sta Temp2               ; x, negative when it is far past the paddle
         lda BarCap,y
         sta Temp4
         lda BarEnd,y
-        sta Temp
-        lda Kind,x
-        and #4
-        beq BarFly
-        lda Temp
-        ldy Dist,x
-        beq BarHere
-        bmi BarHere
+        rts
 BarIn   lda Temp2               ; --- still coming: cut it off at the right
         cmp #160
         bcs BarHid
@@ -1151,17 +1119,6 @@ BarIn   lda Temp2               ; --- still coming: cut it off at the right
 BarInP  jmp BarPut
 BarHid  lda #0
         jmp Empty
-BarFly  lda Temp2               ; --- leaving: what is still to the left of the
-        cmp #HIT_X              ; paddle's front does not show
-        bcc BarFlyC
-        cmp #168
-        bcs BarFlyC
-        lda #HIT_X
-        sta Temp
-        bne BarIn
-BarFlyC lda Temp
-        ldy #HIT_X
-        bne BarLate
 BarHere pha                     ; --- at the paddle, and nobody has hit it yet
         lda Kind,x
         bmi BarTst
@@ -1199,8 +1156,6 @@ BarOn   pla                     ; a paddle is there: off it goes
         and #$30
         ora #K_FLY|LONGFLY
         sta Kind,x
-        lda Temp2
-        sta Dist,x
         txa
         ora Shp+1
         sta WR+LateR            ; the game plays the note
@@ -1264,6 +1219,89 @@ BarGone lda #0                  ; the tail is gone too
         sta Kind,x
         jmp Empty
 
+; --- a long note that was hit: the paddle takes it in. What is left in its
+;     last step is one block, and that bounces off. So it does when the
+;     paddle goes away before that. ------------------------------------
+RowHeld jsr BarGet
+        pha
+        lda Dist,x
+        beq HeldCk
+        cmp BarLast,y
+        beq HeldEnd
+        bcc HeldEnd
+        cmp #-1
+        beq HeldCk
+        lda Dec0                ; the gap before the end mark: the sound
+        bne HeldOn              ; fades, so that the end is heard as a note
+        lda #6
+        sta Dec0
+HeldOn  jmp BarHeld
+HeldCk  lda Sub                 ; so it does just before the end of the
+        cmp #11                 ; shorter ones
+        bcc HeldCk1
+        lda Dist,x
+        clc
+        adc #-1
+        cmp BarLast,y
+        bne HeldCk1
+        lda Dec0
+        bne HeldCk1
+        lda #6
+        sta Dec0
+HeldCk1 jsr NearPad
+        bcs HeldOn
+        lda Dec0
+        bne HeldFly
+        lda #3
+        sta Dec0
+        bne HeldFly
+HeldEnd jsr NearPad
+        bcc HeldMis
+        txa
+        ora Shp+1
+        sta WR+LateR            ; the game plays it once more
+HeldFly pla
+        lda #K_FLY
+        sta Kind,x
+        lda #HIT_X
+        sta Dist,x
+        jmp RowFly1
+HeldMis lda Kind,x              ; nobody there: it goes on
+        and #$30
+        ora #K_BAR|LOOSE
+        sta Kind,x
+        jmp BarFree
+; is a paddle at row X, or up to 8 lines away? Carry: yes, Shp+1: who
+NearPad lda #0
+        sta Shp+1
+        lda PadH
+        clc
+        adc #16
+        sta Temp5
+        lda PadTop
+        sec
+        sbc #8
+        bcs NearP1
+        lda #0
+NearP1  jsr Covers
+        bcs NearX
+        lda RD+Two
+        beq NearOff
+        lda #$40
+        sta Shp+1
+        lda PadH2
+        clc
+        adc #16
+        sta Temp5
+        lda RD+PadTop2
+        sec
+        sbc #8
+        bcs NearP2
+        lda #0
+NearP2  jmp Covers
+NearOff clc
+NearX   rts
+
 ; does a paddle Temp5 lines high, with its top at line A, touch row X?
 ; Carry: yes. Keeps X
 Covers  sta Temp
@@ -1280,18 +1318,19 @@ Covers  sta Temp
         cmp KRowY,x
 CoversX rts
 BarCols .byte 8                 ; for each length, 16 bytes apart: columns, place
-BarCap  .byte 32                ; of the end mark, last pixel
-BarEnd  .byte 39
-        ds 13
-        .byte 4,16,23
-        ds 13
-        .byte 8,48,55
-        ds 13
-        .byte 8,64,71
+BarCap  .byte 32                ; of the end mark, last pixel, and Dist in the
+BarEnd  .byte 39                ; last step
+BarLast .byte -2
+        ds 12
+        .byte 4,16,23,-1
+        ds 12
+        .byte 8,48,55,-3
+        ds 12
+        .byte 8,64,71,-4
 
 RowFly  lda Kind,x              ; hit: flies off to the right
         bpl RowFly1
-        jmp RowBarJ
+        jmp RowHeld
 RowFly1 lda Dist,x
         tay
         clc
@@ -1923,8 +1962,12 @@ AdvNo   dex
 AdvSome and #15
         tay
         cpy #K_FLY
-        beq AdvNo
+        bne AdvGo
+        lda Kind,x              ; a long note that sounds goes on too
+        bpl AdvNo
         dec Dist,x
+        jmp AdvNo
+AdvGo   dec Dist,x
         cpy #K_FORM
         bne AdvNorm
         lda FormG               ; the formation breaks up
@@ -1969,8 +2012,14 @@ AdvDia  lda DiagD
         cpy #M_AWAY
         beq AdvEnd
         dec DiagD
-        bne AdvEnd
-        lda DiagRow
+        beq AdvDia1
+        bpl AdvEnd
+        lda RD+DiagS            ; the others of a set follow a step apart
+        and #3
+        clc
+        adc DiagD
+        bmi AdvEnd
+AdvDia1 lda DiagRow
         and #15
         tax
         lda #K_DIAG
@@ -2161,24 +2210,12 @@ Hit     jsr PlayNote
         dec ArcN                ; arc ball: send it out again
         jsr StartArc
         jmp HitCnt
-DiagHit lda RD+DiagS
-        and #3
-        beq DiagLst
-        lda Kind,x              ; the first of a set: it flies off along its
-        beq DiagRw              ; row, and the next one is on its way
-        jsr AddFly
-        jmp DiagNx
-DiagRw  lda #K_FLY
-        sta Kind,x
-        lda #HIT_X
-        sta Dist,x
-DiagNx  lda #0
-        sta Temp4
-        ldy #8
+DiagHit lda ArcMode
+        bne DiagLst
+        ldy #8                  ; diagonal: bank 4 sees to it
         jsr CallX
         jmp HitCnt
-DiagLst sta WR+DiagS
-        lda #M_AWAY             ; otherwise it bounces away
+DiagLst lda #M_AWAY             ; an arc ball bounces away
         sta ArcMode
         lda #-4
         ldy DiagRow
@@ -2461,8 +2498,12 @@ LateP1  txa
         sta Vol0
         bne LateDec
 LateNew jsr PlayNote
-LateDec lda #1
-        sta Dec0
+LateDec lda Kind,x              ; its end rings out; until then it is held
+        asl
+        lda #1
+        bcc LateRng
+        lda #0
+LateRng sta Dec0
         pla
         tax
         jmp Credit
@@ -2476,11 +2517,7 @@ Miss    lda Pend
         bne MisBar
         lda #0
         sta ArcN                ; a missed arc ball does not come back
-        lda #$80                ; the next one of a set
-        sta Temp4
-        ldy #8
-        jsr CallX
-        jmp MisCnt
+        beq MisCnt
 MisBar  cmp #K_BAR
         bne MisRow
         lda Kind,x              ; it stays there, and bounces off whoever
@@ -2797,16 +2834,7 @@ SndNote ldx RD+Drum0
         sta WR+Drum0
         bne SndBack             ; always
 SndEnd0 sta WR+Drum0
-SndMel  lda Dec0                ; a long note?
-        bne SndMel1
-        lda RD+Hold
-        sec
-        sbc #1
-        sta WR+Hold
-        bcs SndMel1
-        lda #3                  ; it is over
-        sta Dec0
-SndMel1 lda Vol0
+SndMel  lda Vol0
         lsr
         lsr
         sta AUDV0
@@ -4289,6 +4317,7 @@ EvDiag  lda #LEAD
         lda #0
         sta ArcMode
         sta ArcN
+        sta AwayV
         sta WR+DiagS
         lda Temp4
         cmp #K_ARC
@@ -4310,8 +4339,8 @@ EvDiag  lda #LEAD
         lda #4
         sta Wait
         bne EvDone
-; Diagonal blocks mostly come in sets of 2, or with one player also of 3,
-; side by side. Each lands two rows further than the one before.
+; Diagonal blocks mostly come in sets of 2, or with one player also of 3, one
+; behind the other: they all hit the paddle at the same place.
 EvSet   lda Rnd
         and #3
         tay
@@ -4326,38 +4355,14 @@ EvSet   lda Rnd
         ldy Level
         cpy #3
         adc #0                  ; 3 of them from level 4 on
-EvSet2  sta WR+DiagS
-        tay
-        lda DiagRow
-        bmi EvSetDn
-EvSetUp lda Note                ; the melody goes on from the last one
-        clc
-        adc #2
-        cmp #ROWS
-        bcc EvSetU2
-        lda #2*(ROWS-1)-2       ; back from the wall
-        sbc Note
-        sta Note
-        dey
-        bne EvSetDn
-        beq EvDone
-EvSetU2 sta Note
-        dey
-        bne EvSetUp
-        beq EvDone
-EvSetDn lda Note
-        sec
-        sbc #2
-        bcs EvSetD2
-        eor #$FF
-        adc #1
-        sta Note
-        dey
-        bne EvSetUp
-        beq EvDone
-EvSetD2 sta Note
-        dey
-        bne EvSetDn
+EvSet2  ldy RD+Two              ; two players: only where there is room for one
+        beq EvSet3              ; that leaves next to one that comes
+        ldy Note
+        cpy #2
+        bcc EvDone
+        cpy #ROWS-2
+        bcs EvDone
+EvSet3  sta WR+DiagS
 EvDone  ldx Temp4
         lda TightTab,x          ; how far may the next ball be?
         bne EvTight
@@ -5019,34 +5024,16 @@ ArcSX   rts
 
 ; the next block of a diagonal set is the one to wait for. Temp4: 0 = the
 ; first one was hit, $80 = missed, it flies on ahead
-XNxt    lda RD+DiagS
-        and #3
-        beq XNxtR
+; a diagonal block was hit
+XNxt    lda #0
         sec
-        sbc #1
-        ora Temp4
+        sbc DiagD
+        tax
+        lda HitBit,x
+        ora RD+DiagS
         sta WR+DiagS
-        inc DiagD
-        lda DiagRow             ; two rows on, or back from the wall
-        bmi XNxtDn
-        clc
-        adc #2
-        cmp #ROWS
-        bcc XNxtS
-        eor #$FF
-        sec
-        adc #2*(ROWS-1)
-        ora #$80
-        bne XNxtS
-XNxtDn  and #15
-        sec
-        sbc #2
-        ora #$80
-        bcs XNxtS
-        eor #$FF
-        adc #1                  ; (carry is clear)
-XNxtS   sta DiagRow
-XNxtR   rts
+        rts
+HitBit  .byte $10,$20,$40,$40,$40
 
 ; The long note in row X was hit. In a chord, only the notes that this
 ; paddle touches fly away; the others can still be caught. Temp = its top,
@@ -5055,24 +5042,7 @@ XHit    stx Temp2
         cpx RD+ChRow
         beq XHitCh
         jsr XFly
-        lda Kind,x              ; a single one keeps its volume for as long as
-        lsr                     ; the block was: 3, 2, 4 or 5 steps
-        lsr
-        lsr
-        lsr
-        and #3
-        tay
-        lda HoldTab,y
-        tay
-        lda #0
-        clc
-XHitDur adc Tempo
-        dey
-        bne XHitDur
-        sta WR+Hold
-        tya                     ; 0: held
-        beq XHitDec
-HoldTab .byte 3,2,4,5
+        jmp XHitEnd
 XHitCh  lda Temp4
         clc
         adc #BLOCK_H-1
@@ -5127,8 +5097,8 @@ XHitLow iny
         bcc XHitLow
         tya
         sta WR+ArpI
-XHitEnd lda #1                  ; a chord fades slowly
-XHitDec sta Dec0
+XHitEnd lda #0                  ; held for as long as the block is
+        sta Dec0
         ldx #0                  ; and gives two more points of energy
         lda RD+Two
         bpl XHitP1
@@ -5148,7 +5118,7 @@ XHitP1  lda Meter,x
 XHitP2  sta Meter,x
 XHitR   ldx Temp2
         rts
-; long note X flies off, from where it is
+; the paddle starts to take in long note X
 XFly    lda Kind,x
         and #15
         cmp #K_FLY
@@ -5157,16 +5127,6 @@ XFly1   lda Kind,x
         and #$30
         ora #K_FLY|LONGFLY
         sta Kind,x
-        lda Dist,x
-        asl
-        asl
-        asl
-        asl
-        clc
-        adc #HIT_X
-        sec
-        sbc Sub
-        sta Dist,x
 XFlyR   rts
 
 ; The chord whose lowest note, in row X, has just reached the paddle
@@ -5290,6 +5250,14 @@ XScan   lda #$7F
         ldx #ROWS-1
 ScnLp   lda Kind,x
         beq ScnNo
+        cmp #K_FLY|LONGFLY      ; a long note that sounds: stay there. The
+        bcc ScnLp1              ; loose ones have bit 7 too
+        and #15
+        cmp #K_FLY
+        bne ScnLp1
+        lda #0
+        beq ScnPos
+ScnLp1  lda Kind,x
         and #15
         tay
         lda ScnStep,y
@@ -5308,16 +5276,27 @@ ScnPos  ldy RD+ColL
         jsr ScnPut
 ScnNo   dex
         bpl ScnLp
-        lda DiagD               ; the white ball
-        beq ScnDiaX
-        bmi ScnDiaX
-        ldx ArcMode
+        ldx ArcMode             ; the white ball
         cpx #M_AWAY
         beq ScnDiaX
+        lda RD+DiagS
+        and #3
+        tay
+        lda DiagD
+        cmp #$80
+        beq ScnDiaX
+ScnDia1 cmp #1                  ; the next one of a set
+        bpl ScnDia2
+        dey
+        bmi ScnDiaX
+        clc
+        adc #1
+        jmp ScnDia1
+ScnDia2 pha
         lda DiagRow
         and #15
         tax
-        lda DiagD
+        pla
         jsr ScnPut
 ScnDiaX lda RD+ColL
         beq ScnGo
@@ -5532,67 +5511,36 @@ Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
 
 RowYX   ROW_LINES
 ; ----------------------------------------------------------------------
-; The white ball, for bank 0: a diagonal block, or one in an arc
+; The white blocks, for bank 0: a diagonal set, or one in an arc
 ; ----------------------------------------------------------------------
-; Player 0 shows the white blocks: one, or two of a set, 16 pixels apart.
-; Without any it is a short note that bounces off. With one player missile 0
-; is there for the third one, or for the short note.
-XObj    jsr XDiag
-        ldx BlRow
+; Player 0 shows the white blocks: one, or two of a set, 16 pixels apart; P0G
+; picks a picture for the lines between them. Without any it is a short note
+; that bounces off. With one player missile 0 is there for a third block, or
+; for the short note.
+XObj    lda #HIDDEN
+        sta WR+M0Y
+        lda ArcMode
+        bne ObArc
+        lda DiagD
+        cmp #$80
+        beq ObArc
+        jmp XSet
+ObArc   jsr XDiag
         lda DiagY
         cmp #FIELD_H
         bcs ObShort
-        sta WR+P0Y
-        lda #HIDDEN
-        sta WR+M0Y
-        lda RD+DiagS
-        beq ObOne
-        bmi ObGhost
-        lsr                     ; 1 or 2 more behind it
-        lda DiagX
-        bcs ObPair
-        cmp #121                ; (or not on screen yet)
-        bcs ObPair
-        adc #32+1
-        sta WR+M0X
-        lda DiagY
-        sta WR+M0Y
-        lda DiagX
-ObPair  cmp #137
-        bcs ObOne
-        ldy #%11001100
-        bne ObPut
-ObGhost and #3                  ; a missed one flies ahead
-        ldy DiagX
-        cpy #17
-        bcs ObGhos1
-        sta WR+DiagS            ; not any more
-        bcc ObOne
-ObGhos1 lsr
-        bcc ObGhos2
-        cpy #137
-        bcs ObGhos2
-        tya
-        adc #16+1
-        sta WR+M0X
-        lda DiagY
-        sta WR+M0Y
-ObGhos2 tya
-        sec
-        sbc #16
-        ldy #%11001100
-        bne ObPut
-ObOne   ldy #%11000000
-        lda DiagX
-ObPut   sec                     ; wide players sit one pixel right
-        sbc #1
+ObOne   lda #P_ONE              ; one block at DiagX, DiagY
+ObPut   sta WR+P0G
+        ldx DiagX
+        dex                     ; wide players sit one pixel right
+        txa
         sta WR+P0X
-        tya
-        sta WR+P0G
+        lda DiagY
+        sta WR+P0Y
         lda RD+M0Y              ; missile 0 is free?
         cmp #FIELD_H
         bcc ObX
-        txa
+        ldx BlRow
         bmi ObX
         lda RowYX,x
         sta WR+M0Y
@@ -5601,10 +5549,15 @@ ObPut   sec                     ; wide players sit one pixel right
         txa
         sta WR+M0X
 ObX     rts
+SetEnd  lda #$80
+        sta DiagD
+SetHid  lda #NO_DIAG
+        sta DiagY
 ObShort lda #HIDDEN
         sta WR+P0Y
-        sta WR+M0Y
-        txa
+        lda #P_ONE
+        sta WR+P0G
+        ldx BlRow
         bmi ObX
         lda RowYX,x
         sta WR+P0Y
@@ -5612,8 +5565,6 @@ ObShort lda #HIDDEN
         dex
         txa
         sta WR+P0X
-        lda #%11000000
-        sta WR+P0G
         rts
 DiagOff lda #$80
         sta DiagD
@@ -5628,6 +5579,7 @@ ExtraVB dey
         bpl *+5
         jmp XObj
         jmp XScan
+; an arc ball: comes in straight, then flies out and back
 XDiag   lda DiagD
         cmp #$80
         beq NoDiag
@@ -5659,87 +5611,303 @@ DiagStr asl
         tax
         lda RowYX,x
         sta DiagY
-        ldy ArcMode
-        bne DiagX1              ; an arc ball comes in straight
-        lda DiagRow
-        bpl DiagDn
-        lda #160
-        sec
-        sbc RowYX,x
+        rts
+
+; A set of 1 to 3 diagonal blocks, one step apart on the same way. Each one
+; that was hit flies back to the right, the way it would have gone on behind
+; the paddle, but mirrored. After the last one they all speed up.
+XSet    lda RD+DiagS
+        and #3
+        tax                     ; the last one
         clc
-        adc #BLOCK_Y
+        adc DiagD
+        beq SetLst
+        bpl SetCome
+        bmi SetOut
+SetLst  lda RD+DiagS
+        and HitBit,x
+        beq SetCome
+SetOut  lda AwayV
+        clc
+        adc #3
+        sta AwayV
+        jsr DiaPos
+        lda Temp5
+        cmp #133
+        bcc SetCome
+        jmp SetEnd              ; all of them are gone
+SetCome lda RD+DiagS            ; who is shown by what? See SetHow
+        and #3
+        beq SetHow1             ; a single one
+        lda RD+DiagS
+        lsr
+        lsr
+        lsr
+        lsr
+        tay
+        lda RD+DiagS
+        and #2
+        beq SetHow2
+        tya
+        ora #4
+        tay
+SetHow2 lda SetHow,y
+        cpy #4
+        bcs SetHow1
+        ldy RD+Two
+        beq SetHow1
+        cmp #$11                ; two players have no missile for it: 1 leaves,
+        bne SetHow1             ; 2 comes. Both in one picture
+        lda RD+DiagS
+        and #$20
+        cmp #1
+        lda #$81
+        bcc SetHow1
+        lda #$01
+SetHow1 sta Temp4
+        lsr
+        lsr
+        lsr
+        lsr
+        and #3
+        beq SetNoM
+        tax
+        dex
+        jsr DiaPos
+        bcs SetNoM
+        adc #1
+        sta WR+M0X
+        lda DiagY
+        sta WR+M0Y
+SetNoM  lda Temp4
+        bmi SetMid
+        and #3
+        tax
+        lda Temp4
+        and #4
+        bne SetPair
+SetOne  jsr DiaPos
+        bcs SetHidJ
+        jmp ObOne
+SetHidJ jmp SetHid
+; blocks X and X+1, 16 pixels apart. The left one is the first, or the
+; second when they fly off
+SetPair stx Temp4
+        lda RD+DiagS
+        and HitBit,x
+        beq SetPr1
+        inx                     ; right: X, left: X+1
+        stx Temp4
+        dex
+        bpl SetPr2
+SetPr1  inx                     ; left: X, right: X+1
+SetPr2  jsr DiaPos
+        ldx Temp4
+        bcs SetOneJ             ; only the left one is on screen
+        lda DiagY
+        pha
+        lda DiagX
+        sta WR+P0X
+        jsr DiaPos
+        bcs SetRgt
+        pla
+        sec
+        sbc DiagY               ; -32 to 32 lines
+        clc
+        adc #32
+        lsr
+        tay
+        lda PicTab,y
+        jmp ObPut
+SetRgt  pla
+        sta DiagY
+        lda RD+P0X
+        sta DiagX
+        jmp ObOne
+; block 0 has just been hit and block 1 is in its last step: they are 32 lines
+; and up to 16 pixels apart
+SetMid  ldx #0
+        jsr DiaPos
+        bcs SetMid1
+        sta WR+P0X
+        lda DiagY
+        sta WR+P0Y
+        ldx #1
+        jsr DiaPos
+        bcs SetHidJ
+        lda RD+P0Y
+        sec
+        sbc DiagY
+        ldy #0
+        cmp #32
+        beq SetMid2
+        ldy #5
+        cmp #-32
+        beq SetMid2
+SetMid1 ldx #1                  ; next to a wall: only the one that comes
+SetOneJ jmp SetOne
+SetMid2 lda RD+P0X
+        sec
+        sbc DiagX
+        clc
+        adc #16+4               ; -16, -8, 0, 8, 16
+        lsr
+        lsr
+        lsr
+        sty Temp
+        clc
+        adc Temp
+        tay
+        lda DiagX               ; the picture starts at the left one
+        clc
+        adc MidX,y
+        sta DiagX
+        lda DiagY
+        clc
+        adc MidY,y
+        sta DiagY
+        lda MidPic,y
+        jmp ObPut
+MidX    .byte -16,-8,0,0,0,-16,-8,0,0,0
+MidY    .byte 32,32,0,0,0,-32,-32,-32,0,0
+MidPic  .byte P_UP32,P_UP8,P_DOWN0,P_DOWN8,P_DOWN32
+        .byte P_DOWN32,P_DOWN8,P_DOWN0,P_UP8,P_UP32
+; What shows which block. Bits 0, 1: first block of player 0, bit 2: and the one
+; after it; bits 4, 5: 1 + the block of missile 0. First for 2 blocks, by who was
+; hit (1 = the first one, 2 = the second), then for 3
+SetHow  .byte $04,$11,$11,$04
+        .byte $34,$15,$22,$34,$34,$12,$15,$34
+
+; Where is block X of the set? DiagX (and A), DiagY; carry: not on screen.
+; Temp5 = its distance from the paddle in pixels
+DiaPos  txa
+        clc
+        adc DiagD
+        beq DpPast
+        bmi DpPast
+        asl
+        asl
+        asl
+        asl
+        sec
+        sbc Sub
+        sta Temp5
+        clc
+        adc #HIT_X
+        cmp #153
+        bcs DpHid
+        sta DiagX
+        lda Temp5               ; it moves 2 lines per pixel
+        asl
         sta Temp
-        jmp DiagGo
-DiagDn  lda RowYX,x
+        lda #0
+        rol
+        sta Temp2
+        bpl DpLine              ; always
+DpHid   sec
+        rts
+DpPast  eor #$FF
+        clc
+        adc #1
+        asl
+        asl
+        asl
+        asl
+        clc
+        adc Sub
+        clc
+        adc AwayV
+        bcc *+4
+        lda #$FF
+        sta Temp5
+        lda RD+DiagS
+        and HitBit,x
+        bne DpBack
+        lda #HIT_X              ; missed: straight on
+        sec
+        sbc Temp5
+        bcc DpHid
+        beq DpHid
+        bcs DpX
+DpBack  lda Temp5
+        clc
+        adc #HIT_X
+        bcs DpHid
+        cmp #153
+        bcs DpHid
+DpX     sta DiagX
+        lda Temp5
+        asl
+        sta Temp
+        lda #0
+        rol
+        sta Temp2
+        lda #0
+        sec
+        sbc Temp
+        sta Temp
+        lda #0
+        sbc Temp2
+        sta Temp2
+DpLine  lda DiagRow             ; from the line of its row
+        and #15
+        tay
+        lda RowYX,y
         sec
         sbc #BLOCK_Y
-        sta Temp
-DiagGo  ldy DiagD
-        bmi DiagPas
-        bne DiagCom
-DiagPas tya                     ; at the paddle or past it: straight on, and
-        asl                     ; back from the wall
-        asl
-        asl
-        asl
-        asl
-        clc
-        adc Temp
-        sec
-        sbc SubH
-        cmp #200
-        bcc DiagPut
-        eor #$FF
-        adc #0                  ; (carry is set)
-        jmp DiagPut
-DiagCom                         ; add 32 * steps - half pixels moved
-        tya
-        lsr
-        lsr
-        lsr
-        sta Temp2
-        tya
-        asl
-        asl
-        asl
-        asl
-        asl
-        clc
-        adc Temp
-        sta Temp
-        lda Temp2
-        adc #0
-        sta Temp2
-        lda Temp
-        sec
-        sbc SubH
-        sta Temp
-        lda Temp2
-        sbc #0
-        sta Temp2
-        beq DiagLow
-        lda Temp                ; 256 to 511: fold at 320
-        sec
-        sbc #64
-        bcs DiagPut             ; 320 and up: v - 320
-        eor #$FF                ; 256 to 319: 320 - v
-        adc #1
-        jmp DiagPut
-DiagLow lda Temp
-        cmp #161
-        bcc DiagPut
-        eor #$FF                ; 161 to 255: 320 - v = 64 + (256 - v)
-        sec
-        adc #64
-DiagPut ldy DiagRow
-        bpl DiagSet
+        bit DiagRow
+        bpl DpUp
         eor #$FF
         sec
         adc #160
-DiagSet clc
+DpUp    clc
+        adc Temp
+        sta Temp
+        bcc DpFold
+        inc Temp2
+DpFold  lda Temp2               ; back from the walls: the way repeats every
+        bpl DpFold1             ; 320 lines
+        lda Temp
+        clc
+        adc #64
+        sta Temp
+        lda Temp2
+        adc #1
+        sta Temp2
+        jmp DpFold
+DpFold1 beq DpFold3
+        lda Temp
+        sec
+        sbc #64
+        bcs DpFold2
+        eor #$FF
+        adc #1                  ; 320 - line
+        bcc DpSide
+DpFold2 sta Temp
+DpFold3 lda Temp
+        cmp #161
+        bcc DpSide
+        eor #$FF
+        sec
+        adc #64
+DpSide  bit DiagRow
+        bpl DpSet
+        eor #$FF
+        sec
+        adc #160
+DpSet   clc
         adc #BLOCK_Y
         sta DiagY
+        lda DiagX
+        clc
         rts
+; the picture for a second block that is -32 to 32 lines lower, by half of it
+PicTab    .byte P_UP32,P_UP32,P_UP32,P_UP21,P_UP21,P_UP21
+        .byte P_UP21,P_UP21,P_UP21,P_UP11,P_UP11,P_UP11
+        .byte P_UP11,P_UP11,P_SIDE,P_SIDE,P_SIDE,P_SIDE
+        .byte P_SIDE,P_DOWN11,P_DOWN11,P_DOWN11,P_DOWN11,P_DOWN11
+        .byte P_DOWN11,P_DOWN21,P_DOWN21,P_DOWN21,P_DOWN21,P_DOWN21
+        .byte P_DOWN32,P_DOWN32,P_DOWN32
 
 ; In its arc: a table gives the way out and back, another the height,
 ; added to a steady move from the old row to the new one.
@@ -6276,9 +6444,17 @@ FldTwo  lda PadTop
         MASK_PTR K2End,MaskOff
         ldx #%00110100          ; 8 pixels
 FldPads sta WSYNC
-        lda RD+P0Y
-        MASK_PTR KBall,MaskBal
         lda RD+P0G
+        asl
+        tay
+        lda Pics,y
+        sec
+        sbc RD+P0Y
+        sta KBall
+        lda Pics+1,y
+        sbc #0
+        sta KBall+1
+        lda #$FF
         sta PadGfx
         lda #>ShapeTb
         sta Shp+1
@@ -6432,11 +6608,50 @@ Y       set Y-1
         repend
 ; Masks: what (K..),y reads. Zeros, a ball, zeros, 176 ones, zeros.
 Masks   ds HIDDEN,0
-MaskBal ds BLOCK_H,$FF
+MaskBal ds BLOCK_H,%11000000
         ds FIELD_H,0
 MaskOn  ds FIELD_H,$FF
 MaskOff ds FIELD_H+2,0
+; Pictures of two blocks for player 0. Its pixels are 4 wide; the left block is
+; the leftmost one. The pointer is for the left block's first line.
+MP_SIDE   ds 11,%11001100
+        ds 165,0
+MP_UP11   ds 11,%00001100
+        ds 11,%11000000
+        ds 159,0
+MP_DOWN11 ds 11,%11000000
+        ds 11,%00001100
+        ds 154,0
+MP_UP21   ds 11,%00001100
+        ds 10,%00000000
+        ds 11,%11000000
+        ds 149,0
+MP_DOWN21 ds 11,%11000000
+        ds 10,%00000000
+        ds 11,%00001100
+        ds 144,0
+MP_UP32   ds 11,%00001100
+        ds 21,%00000000
+        ds 11,%11000000
+        ds 138,0
+MP_DOWN32 ds 11,%11000000
+        ds 21,%00000000
+        ds 11,%00001100
+        ds 138,0
+MP_DOWN0  ds 11,%11000000
+        ds 21,%00000000
+        ds 11,%11000000
+        ds 138,0
+MP_DOWN8  ds 11,%11000000
+        ds 21,%00000000
+        ds 11,%00110000
+        ds 138,0
+MP_UP8    ds 11,%00110000
+        ds 21,%00000000
+        ds 11,%11000000
+        ds 133,0
 
+Pics    dc.w MaskBal,MP_UP32+32,MP_UP21+21,MP_UP11+11,MP_SIDE,MP_DOWN11,MP_DOWN21,MP_DOWN32,MP_DOWN0,MP_DOWN8,MP_UP8+32
 ; Shapes, 11 lines each. 0 to 8: that many columns, from the left. They sit
 ; so that a row's pointer, 5 to 165 bytes further down, is in the same page.
         align 256
