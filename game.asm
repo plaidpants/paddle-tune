@@ -108,7 +108,7 @@ P_DOWN0   = 8
 P_DOWN8   = 9
 P_UP8     = 10
 NO_DIAG   = $F0
-ROW_TIME  = 10          ; timer ticks for the slowest row and some empty ones
+ROW_TIME  = 11          ; timer ticks for the slowest row and some empty ones
 FLY       = 5           ; pixels per frame of a ball that was hit
 
 ; Kind of each row: 0 = empty, 1-4 = that many short notes in a row
@@ -398,7 +398,7 @@ STUBS   = $FF88
 CallM   = STUBS                 ; bank 1 calls bank 6, Y = what
 CallDia = STUBS+10                 ; bank 0: the white ball
 CallX   = STUBS+20              ; bank 1 calls bank 4, Y = what
-VS_OS   = 31                    ; overscan time with two scores
+VS_OS   = 33                    ; overscan time with two scores
 CallDg1 = STUBS+30              ; bank 1 calls the score display in bank 2
 CallDig = STUBS+52                 ; bank 0 calls the final score in bank 2
 CallCmp = STUBS+62              ; bank 1 calls the composer in bank 3
@@ -521,7 +521,7 @@ MainLoop
         beq VbTimer
         cpx #S_FINAL
         beq VbTimer
-        lda #27                 ; two scores: more time for the game
+        lda #25                 ; two scores: more time for the game
 VbTimer sta TIM64T
         lda Playing
         beq PosTit
@@ -1668,160 +1668,9 @@ InTitle ldy #12                 ; bank 4 looks at the switches
         jmp ReadPad
         endif
         jmp StartSong           ; enough work for this frame
-; The paddle's height: less on later levels, 4 more for each step of the
-; multiplier, and enough for all three notes while chords are about.
-ReadPad ldy Phase               ; two players, each on their own: no time in
-        dey                     ; the frames with the hits and the composer
-        dey
-        bpl ReadPd1
-        lda RD+Two
-        bpl ReadPd1
-        ldx PadH2
-        jmp PadH2X
-ReadPd1 ldy Mult
-        jsr PadWant
-PadGoal cmp PadH                ; change it smoothly
-        beq PadHOk
-        bcc PadLess
-        inc PadH
-        inc PadH
-        bne PadHOk
-PadLess dec PadH
-PadHOk  lda PadH
-        ldy RD+Two
-        bpl PadH2Ok
-        ldy Mult+1              ; the second player's, in the same way
-        jsr PadWant
-PadGoa2 ldx PadH2
-        sta Temp4
-        cpx Temp4
-        beq PadH2X
-        bcc PadMor2
-        dex
-        dex
-PadMor2 inx
-        bne PadH2X
-PadH2Ok tax
-PadH2X  stx PadH2
-        lda #FIELD_H            ; lowest place for its top
-        sec
-        sbc PadH
-        sta Temp4
-        lda PadH
-        lsr
-        sta Temp
-        lda PadTop
-        sta Temp3
-        lda RD+Comp
-        lsr
-        bcc PadHum1
-        lda RD+Rob1
-        jsr RobCalc
-        jmp PadSet1
-PadHum1 lda PadRaw
-        bit SWCHB               ; difficulty switch on A: turns the other way
-        bvc PadDir1
-        eor #$FF
-        sec
-        adc #FIELD_H
-PadDir1 jsr PadCalc
-PadSet1 sta PadTop
-        lda RD+Two
-        beq PadOne
-        lda RD+PadTop2
-        sta Temp3
-        lda RD+PadRaw2
-        bit SWCHB               ; the second one's switch: on B, Stella's up
-        bmi PadDir2             ; key goes up
-        eor #$FF
-        sec
-        adc #FIELD_H
-PadDir2 tax
-        lda PadH2
-        lsr
-        sta Temp
-        lda #FIELD_H
-        sec
-        sbc PadH2
-        sta Temp4
-        lda RD+Comp
-        and #2
-        beq PadHum2
-        lda RD+Rob2
-        jsr RobCalc
-        jmp PadSet2
-PadHum2 txa
-        jsr PadCalc
-PadSet2 sta WR+PadTop2
-        lda RD+Two
-        bpl PadOne
-        lda RD+Alive            ; who is out has no paddle: it is below the
-        lsr                     ; field
-        tax
-        bcs PadIn1
-        lda #HIDDEN
-        sta PadTop
-PadIn1  txa
-        bne PadOne
-        lda #HIDDEN
-        sta WR+PadTop2
-PadOne
-        rts
+ReadPad ldy #5                  ; bank 6 moves the paddles
+        jmp CallM
 
-; A = the line the middle of a paddle points at, Temp = half its height,
-; Temp3 = its top now, Temp4 = the lowest place for that. Gives the new top.
-PadCalc sec
-        sbc Temp
-        bcs PadLow
-        lda #0
-PadLow  cmp Temp4
-        bcc PadOk
-        lda Temp4
-PadOk   clc                     ; average with the last frame to stop jitter
-        adc Temp3
-        ror
-        adc #0
-        cmp Temp4
-        bcc PadSet
-        lda Temp4
-PadSet  rts
-
-; height of a paddle with multiplier Y. For a chord it is as high as that one
-; needs, but at least a bit higher than usual
-PadWant ldx Level
-        lda PadTab,x
-        clc
-        adc PadPlus-1,y
-        ldy RD+WideT
-        beq PadWanX
-        adc #8
-        cmp RD+WideH
-        bcs PadWanX
-        lda RD+WideH
-PadWanX rts
-
-; the same for a computer: at most 5 lines a frame towards that
-RobCalc sec
-        sbc Temp
-        bcs RobLow
-        lda #0
-RobLow  cmp Temp4
-        bcc RobOk
-        lda Temp4
-RobOk   sec
-        sbc Temp3
-        bcc RobUp
-        cmp #6
-        bcc RobGo
-        lda #5
-        clc
-        bcc RobGo
-RobUp   cmp #-5
-        bcs RobGo
-        lda #-5
-RobGo   clc
-        adc Temp3
-        rts
 
 ; ======================================================================
 ; New game: the title until the button is pressed
@@ -2331,6 +2180,18 @@ Hit     jsr PlayNote
         ldy Pend
         lda DecTab,y
         sta Dec0
+        cmp #2                  ; single low notes (voice 1) ring longer
+        bne HitDec
+        txa
+        clc
+        adc RD+ScOfs
+        tay
+        lda ScaleF,y
+        asl
+        bcs HitDec
+        bpl HitDec
+        dec Dec0
+HitDec  ldy Pend
         cpy #K_DIAG
         bne HitRow
         lda #HIT_X              ; the white ball
@@ -3018,9 +2879,6 @@ FliShow sta BlX
 
 
 ; Per level: frames per step, 8-bar sections
-PadTab  .byte 44,42,40,38,37,36,35,34,33,32   ; height of the paddle
-        .byte 31,30,29,28,27,26,25,24,23,22,20,18,16,14
-PadPlus .byte 0,4,8,12                  ; more for each multiplier
 StepTab .byte 2,0,3,1           ; spreads the frames of a beat over its 4 steps
 ; Half pixels moved after each frame of a step, for 7 to 15 frames a step
 SubRow  .byte 0,7,15,24,34,45,57,70,84
@@ -3043,29 +2901,53 @@ DecTab  .byte 0, 2,6,6,6,    0,  2, 2,  0,  2,   2,   2,    0,    2,   2,    2 ;
 ; the top. Bits 6 and 7 are the voice (VoiTab): voice 12 is 5240/(F+1) Hz, voice
 ; 1 2096/(F+1) Hz, 4 15720/(F+1) Hz and 6 1014/(F+1) Hz. All are notes that the
 ; chip can play close to in tune; that is why some steps are left out. Rows 1
-; and 5 are the key note, except where that is out of tune.
-SCALES  = 10
+; and 5 are the key note, except where that is out of tune (always row 5).
+;
+; The first ten and the second ten are the same scales on another keyboard: low,
+; middle, high, or split into a low and a high part, see SplT. music.py makes
+; these tables.
+SCALES  = 20                    ; 10 scales, each with two keyboards
 ScaleF
-; C major, 5 notes: A2 C3 E3 G3 A4 C5 D5 E5 G5 A5 C6
-        .byte $52,$4F,$1F,$1A,$0B,$9D,$9A,$97,$93,$91,$8E
-; A minor: F2 A2 C3 E3 E4 A4 B4 C5 E5 G5 A5
-        .byte $57,$52,$4F,$1F,$0F,$0B,$9F,$9D,$97,$93,$91
-; D dorian: A2 D3 G3 A3 C5 D5 E5 G5 A5 B5 C6
-        .byte $52,$C6,$1A,$17,$9D,$9A,$97,$93,$91,$8F,$8E
-; C major with B: B2 C3 E3 G3 B4 C5 D5 E5 G5 B5 C6
+; C major, 5 notes, split in the middle: A2 C3 D3 E3 G3 | C5 D5 E5 G5 A5 C6
+        .byte $52,$4F,$C6,$1F,$1A,$9D,$9A,$97,$93,$91,$8E
+; A minor, low: F2 A2 C3 E3 G3 A3 B3 C4 D4 E4 A4
+        .byte $57,$52,$4F,$1F,$1A,$17,$14,$13,$11,$0F,$0B
+; D dorian, middle: E3 G3 A3 B3 C4 D4 E4 F4 A4 C5 D5
+        .byte $1F,$1A,$17,$14,$13,$11,$0F,$0E,$0B,$9D,$9A
+; C major with B, split near the bottom: B2 C3 E3 G3 | B4 C5 D5 E5 G5 B5 C6
         .byte $50,$4F,$1F,$1A,$9F,$9D,$9A,$97,$93,$8F,$8E
-; A harmonic minor: F2 A2 C3 E3 E4 A4 B4 C5 E5 G#5 A5
-        .byte $57,$52,$4F,$1F,$0F,$0B,$9F,$9D,$97,$92,$91
-; A blues: F2 A2 C3 E3 G3 A4 C5 D5 Eb5 E5 G5
-        .byte $57,$52,$4F,$1F,$1A,$0B,$9D,$9A,$98,$97,$93
-; G major, up high: D3 G3 B3 D4 E5 G5 A5 B5 C6 E6 G6
-        .byte $C6,$1A,$14,$11,$97,$93,$91,$8F,$8E,$8B,$89
-; C lydian: A2 C3 E3 G3 B4 C5 D5 E5 F#5 G5 B5
-        .byte $52,$4F,$1F,$1A,$9F,$9D,$9A,$97,$94,$93,$8F
-; D major: A2 D3 A3 D4 C#5 D5 E5 F#5 A5 B5 E6
-        .byte $52,$C6,$17,$11,$9B,$9A,$97,$94,$91,$8F,$8B
-; A minor, eastern: F2 A2 C3 E3 E4 A4 B4 C5 Eb5 E5 G#5
-        .byte $57,$52,$4F,$1F,$0F,$0B,$9F,$9D,$98,$97,$92
+; A harmonic minor, split in the middle: F2 A2 B2 C3 E3 | A4 B4 C5 E5 G#5 A5
+        .byte $57,$52,$50,$4F,$1F,$0B,$9F,$9D,$97,$92,$91
+; A blues, low: A2 C3 D3 E3 G3 A3 C4 D4 Eb4 E4 A4
+        .byte $52,$4F,$C6,$1F,$1A,$17,$13,$11,$10,$0F,$0B
+; G major, high: B3 D4 E4 B4 D5 G5 A5 B5 C6 E6 G6
+        .byte $14,$11,$0F,$9F,$9A,$93,$91,$8F,$8E,$8B,$89
+; C lydian, split near the bottom: A2 C3 D3 | F#4 B4 C5 D5 E5 F#5 G5 B5
+        .byte $52,$4F,$C6,$0D,$9F,$9D,$9A,$97,$94,$93,$8F
+; D major, split in the middle: A2 B2 D3 E3 A3 | D5 E5 F#5 A5 B5 E6
+        .byte $52,$50,$C6,$1F,$17,$9A,$97,$94,$91,$8F,$8B
+; A minor, eastern, split near the top: F2 A2 B2 C3 E3 A3 B3 C4 | C5 E5 G#5
+        .byte $57,$52,$50,$4F,$1F,$17,$14,$13,$9D,$97,$92
+; C major, 5 notes, high: A3 C4 D4 E4 A4 C5 D5 E5 G5 A5 C6
+        .byte $17,$13,$11,$0F,$0B,$9D,$9A,$97,$93,$91,$8E
+; A minor, split near the bottom: A2 C3 E3 | D4 E4 A4 B4 C5 E5 G5 A5
+        .byte $52,$4F,$1F,$11,$0F,$0B,$9F,$9D,$97,$93,$91
+; D dorian, split in the middle: A2 D3 E3 G3 A3 | D5 E5 G5 A5 B5 C6
+        .byte $52,$C6,$1F,$1A,$17,$9A,$97,$93,$91,$8F,$8E
+; C major with B, split near the top: C3 E3 G3 A3 B3 C4 D4 E4 | G5 B5 C6
+        .byte $4F,$1F,$1A,$17,$14,$13,$11,$0F,$93,$8F,$8E
+; A harmonic minor, middle: G#3 A3 B3 C4 E4 A4 B4 C5 D5 E5 G#5
+        .byte $18,$17,$14,$13,$0F,$0B,$9F,$9D,$9A,$97,$92
+; A blues, split in the middle: F2 A2 C3 D3 E3 | A4 C5 D5 Eb5 E5 G5
+        .byte $57,$52,$4F,$C6,$1F,$0B,$9D,$9A,$98,$97,$93
+; G major, split near the bottom: B2 D3 E3 G3 | D5 G5 A5 B5 C6 E6 G6
+        .byte $50,$C6,$1F,$1A,$9A,$93,$91,$8F,$8E,$8B,$89
+; C lydian, high: C4 D4 E4 A4 B4 C5 D5 E5 F#5 G5 B5
+        .byte $13,$11,$0F,$0B,$9F,$9D,$9A,$97,$94,$93,$8F
+; D major, split near the top: A2 D3 E3 G3 A3 D4 E4 F#4 | F#5 A5 B5
+        .byte $52,$C6,$1F,$1A,$17,$11,$0F,$0D,$94,$91,$8F
+; A minor, eastern, middle: G#3 A3 C4 Eb4 E4 A4 B4 C5 Eb5 E5 G#5
+        .byte $18,$17,$13,$10,$0F,$0B,$9F,$9D,$98,$97,$92
 VoiTab  .byte 12,1,4,6
 RowCol  ROW_COLOURS
 ; The drums. DrCV: waveform and volume for each frame, 0 = end; DrF: pitch.
@@ -3110,16 +2992,26 @@ RowY    ROW_LINES
 ; lead back to it) and one for the end, as in ScaleF; and rows of the home chord
 ; that run up at the end
 BassF
-        .byte $4F,$52,$57,$50,$4F, 2,3,5,7,8,10 ; C major, 5 notes
-        .byte $52,$4F,$57,$50,$52, 3,4,5,7,8,10 ; A minor
-        .byte $C6,$52,$50,$4F,$C6, 0,1,3,5,8,5 ; D dorian
+        .byte $4F,$52,$57,$50,$4F, 3,4,5,7,8,10 ; C major, 5 notes
+        .byte $52,$4F,$57,$50,$52, 2,3,5,7,9,10 ; A minor
+        .byte $C6,$52,$50,$4F,$C6, 2,5,7,8,10,5 ; D dorian
         .byte $4F,$52,$57,$50,$4F, 2,3,5,7,8,10 ; C major with B
         .byte $52,$C6,$57,$50,$52, 3,4,5,7,8,10 ; A harmonic minor
+        .byte $52,$C6,$57,$50,$52, 3,4,5,6,9,10 ; A blues
+        .byte $1A,$1F,$4F,$C6,$1A, 1,3,4,5,7,10 ; G major
+        .byte $4F,$52,$C6,$50,$4F, 1,5,7,9,5,5 ; C lydian
+        .byte $C6,$50,$1A,$52,$C6, 2,4,5,7,8,5 ; D major
+        .byte $52,$4F,$57,$50,$52, 4,5,7,8,9,5 ; A minor, eastern
+        .byte $4F,$52,$57,$50,$4F, 1,3,5,7,8,10 ; C major, 5 notes
+        .byte $52,$4F,$57,$50,$52, 2,4,5,7,8,10 ; A minor
+        .byte $C6,$52,$50,$4F,$C6, 0,1,4,5,8,5 ; D dorian
+        .byte $4F,$52,$57,$50,$4F, 1,2,5,7,8,10 ; C major with B
+        .byte $52,$C6,$57,$50,$52, 3,4,5,7,9,5 ; A harmonic minor
         .byte $52,$C6,$57,$50,$52, 4,5,6,9,10,5 ; A blues
-        .byte $1A,$1F,$4F,$C6,$1A, 1,2,3,5,7,10 ; G major, up high
-        .byte $4F,$52,$C6,$50,$4F, 2,3,5,7,9,5 ; C lydian
-        .byte $C6,$50,$1A,$52,$C6, 2,3,5,7,8,5 ; D major
-        .byte $52,$4F,$57,$50,$52, 3,4,5,7,9,5 ; A minor, eastern
+        .byte $1A,$1F,$4F,$C6,$1A, 1,3,4,5,7,10 ; G major
+        .byte $4F,$52,$C6,$50,$4F, 0,2,5,7,9,5 ; C lydian
+        .byte $C6,$50,$1A,$52,$C6, 4,5,7,8,9,5 ; D major
+        .byte $52,$4F,$57,$50,$52, 2,4,5,7,9,5 ; A minor, eastern
         .byte 0,0,0,0,0, 1,3,5,7,8,10 ; drums
 FinRow  = BassF+5
 KICK2   = cKick2-DrCV
@@ -3131,7 +3023,7 @@ TOMH    = cTomH-DrCV
 TOMM    = cTomM-DrCV
 TOML    = cTomL-DrCV
 ThreeTo .byte 0,1,2,4,5,6,8,9,10,12,13,14       ; steps of 12 to steps of 16
-BarTab1 .byte 16,16,12,12,16,16,12,16,16,16 ; as BarTab
+BarTab1 .byte 16,16,12,12,16,16,12,16,12,16 ; as BarTab
 RitTab  .byte 0,$FF,1,0         ; for each ending: slow down when these are 0
 EndLen  .byte 15,8,15,13        ; steps in the last bar
 OutBeat .byte KICK2|$80,0,$80,0,SNAR2,0,$80,0
@@ -4736,7 +4628,15 @@ FrmTry  sty Temp3
         clc
         adc Offs,y
         sta Temp4               ; lowest row
-        ldy Temp2
+        ldx RD+ScOfs            ; all in the same part of a split keyboard
+        lda SplT,x
+        beq FrmSpl
+        sec
+        sbc Temp4
+        beq FrmSpl
+        cmp #4
+        bcc FrmNoJ
+FrmSpl  ldy Temp2
 FrmChk  lda Temp4
         clc
         adc Forms,y
@@ -4777,6 +4677,7 @@ FrmPut  lda Temp4
         lda #LEAD
         sta FormG
         rts
+FrmNoJ
 FrmNo   ldy Temp3
         iny
         cpy #7
@@ -4971,22 +4872,98 @@ MidBits .byte 1,2,4,8,16,32,64
 ; --- choose the next row: a small step, then the nearest chord note
 ;     in a row that has no ball in it ----------------------------------
 NextNote
+        lda #0                  ; the rows to choose from: Shp to Shp+1 - 1
+        sta Shp
+        lda #ROWS
+        sta Shp+1
+        ldy RD+ScOfs
+        lda SplT,y
+        beq HandNot             ; not split
+        sta Temp
+        lda Tight
+        cmp #7                  ; no time to change to the other part?
+        bne HandSta
+        lda CStep
+        and #7
+        tax
+        lda CStep
+        cmp #8
+        lda SplT+1,y
+        bcc *+5
+        lda SplT+2,y
+        and MaskBit,x
+        beq HandR
+        lda Temp                ; the low part
+        sta Shp+1
+        lda SplT+3,y
+        beq HandL2
+        lda Temp4               ; bass: single notes, with time to ring, the
+        cmp #5                  ; lowest one of the chord or one a bit higher
+        bcs HandL1
+        lda #1
+        sta Temp4
+        lda #0
+        sta Event2
+        lda Wait
+        cmp #4
+        bcs HandL1
+        lda #4
+        sta Wait
+HandL1  lda CStep
+        lsr
+        lsr
+        and #2
+        bpl NoteOk              ; always
+HandL2  lda Note
+        cmp Shp+1
+        bcc HandGo
+        lda Rnd+1               ; coming down: anywhere there
+        and #3
+        bpl HandGo              ; always
+HandSta lda Note
+        cmp Temp
+        bcs HandR
+        lda Temp
+        sta Shp+1
+        bcc HandNot             ; always
+HandR   lda Temp
+        sta Shp
+        lda Note
+        cmp Shp
+        bcs HandGo
+        lda Rnd+1               ; coming up
+        and #3
+        clc
+        adc Shp
+        bne HandGo              ; always
+HandNot lda Note
+HandGo  sta FreeRow
         jsr RandBar
         and Tight               ; 1, 3 or 7
         tax
-        lda Note
+        lda FreeRow
         clc
         adc Steps,x
-        bpl NotLow
-        eor #$FF
-        clc
-        adc #1
-NotLow  cmp #ROWS
-        bcc NoteOk
-        sta Temp
-        lda #2*(ROWS-1)
+        bmi NoteLow
+        cmp Shp
+        bcs NotLow
+NoteLow sta Temp                ; too low or too high: turn round
+        lda Shp
+        asl
         sec
         sbc Temp
+NotLow  cmp Shp+1
+        bcc NoteOk
+        sta Temp
+        lda Shp+1
+        asl
+        sec
+        sbc #2
+        sbc Temp
+        bmi NoteFix
+        cmp Shp
+        bcs NoteOk
+NoteFix lda Shp
 NoteOk  sta Temp
         ldx Tight
         dex
@@ -4998,8 +4975,11 @@ NoteOk  sta Temp
         asl
         sec
         sbc Temp
-        cmp #ROWS
+        bmi NoRoom
+        cmp Shp+1
         bcs NoRoom
+        cmp Shp
+        bcc NoRoom
         tax
         lda Kind,x
         beq Found
@@ -5021,8 +5001,11 @@ Near    sty Temp3
         lda Temp                ; up to two rows away, chord notes only
         clc
         adc Offs,y
-        cmp #ROWS
+        bmi NearNo
+        cmp Shp+1
         bcs NearNo
+        cmp Shp
+        bcc NearNo
         tax
         lda Kind,x
         bne NearNo
@@ -5158,25 +5141,61 @@ SetTab  .byte 1,2,0,2
 ChordBit .byte 1,2,4,8
 ; Which chords each row belongs to: 1, 2, 4, 8 for chord 0, 1, 2, 3
 ChordTab
-        .byte 6,7,3,9,6,7,8,3,9,6,7
-        .byte 4,5,7,11,11,5,8,7,11,10,5
-        .byte 3,5,12,3,10,5,10,12,3,4,10
+        .byte 6,7,8,3,9,7,8,3,9,6,7
+        .byte 4,5,7,11,10,5,8,7,0,11,5
+        .byte 10,12,3,4,10,5,10,1,3,10,5
         .byte 8,7,3,9,8,7,8,3,9,8,7
-        .byte 6,7,5,9,9,7,8,5,9,8,7
-        .byte 6,7,7,9,9,7,7,2,4,9,9
-        .byte 9,7,3,9,6,7,8,3,12,6,7
-        .byte 6,3,3,9,8,3,12,3,4,9,8
-        .byte 9,7,9,7,8,7,8,3,9,6,8
-        .byte 4,5,7,11,11,5,8,7,4,11,10
+        .byte 6,7,8,5,9,7,8,5,9,8,7
+        .byte 7,7,2,9,9,7,7,2,4,9,7
+        .byte 3,9,6,3,9,7,8,3,12,6,7
+        .byte 6,3,12,4,8,3,12,3,4,9,8
+        .byte 9,6,7,8,9,7,8,3,9,6,8
+        .byte 4,5,8,7,11,5,8,7,7,11,10
+        .byte 6,7,8,3,6,7,8,3,9,6,7
+        .byte 5,7,11,0,11,5,8,7,11,10,5
+        .byte 3,5,10,12,3,5,10,12,3,4,10
+        .byte 7,3,9,6,8,7,8,3,9,8,7
+        .byte 8,7,8,5,9,7,8,5,2,9,8
+        .byte 6,7,7,2,9,7,7,2,4,9,9
+        .byte 3,9,6,7,9,7,8,3,12,6,7
+        .byte 3,12,3,6,8,3,12,3,4,9,8
+        .byte 9,7,8,4,9,7,8,3,3,9,6
+        .byte 10,5,7,4,11,5,8,7,4,11,10
         .byte 1,9,5,10,10,2,12,5,12,6,1      ; the drums, see Chord3
+
+; Is the keyboard split? For each one, as in ChordTab: the first row of the high
+; part, or 0; the steps of a bar where the low part plays (as in MaskLo); 1: it
+; plays bass notes, 0: a tune of its own
+SplT
+        .byte 5,$01,$01,1,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 4,$01,$01,1,0,0,0,0,0,0,0
+        .byte 5,$01,$01,1,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 3,$01,$01,1,0,0,0,0,0,0,0
+        .byte 5,$01,$01,1,0,0,0,0,0,0,0
+        .byte 8,$3F,$F0,0,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 3,$01,$01,1,0,0,0,0,0,0,0
+        .byte 5,$C0,$FF,0,0,0,0,0,0,0,0
+        .byte 8,$3F,$F0,0,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 5,$C0,$FF,0,0,0,0,0,0,0,0
+        .byte 4,$01,$01,1,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 8,$3F,$F0,0,0,0,0,0,0,0,0
+        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 0,0,0,0,0,0,0,0,0,0,0
 
 ; The groove decides on which steps of a bar a block may be due, and how long
 ; the bar is. The tables are in the order of those in bank 6
-MaskLo  .byte $FF,$49,$6D,$55,$C5,$49,$69,$55,$44,$49
-MaskHi  .byte $FF,$49,$0B,$05,$94,$24,$0A,$55,$44,$49
+MaskLo  .byte $FF,$49,$6D,$55,$49,$49,$69,$55,$B5,$49 
+MaskHi  .byte $FF,$49,$0B,$05,$14,$24,$0A,$55,$0A,$49 
 MaskBit .byte 1,2,4,8,16,32,64,128
-BarTab  .byte 16,16,12,12,16,16,12,16,16,16
-Partner .byte 7,4,6,3,1,0,2,0,7,5
+BarTab  .byte 16,16,12,12,16,16,12,16,12,16 
+Partner .byte 7,9,6,3,5,0,2,0,6,5 
 
 ; Rhythm cells of 4 steps, or 8 and 12. Each event is (steps << 4) | kind.
 ; A long note is followed by a rest, so that you have time to move on.
@@ -6697,7 +6716,7 @@ LevelOk sta Level
 
 SectTab .byte 2,2,2,2,2,2,3,3,3,3
         .byte 3,3,3,3,3,3,3,3,3,3,3,3,3,3
-StyTmp4 .byte 0,1,0,0,1,0,1,-1,3,1 ; as StyTmp
+StyTmp4 .byte 0,1,0,0,0,0,1,-1,1,1 ; as StyTmp
 TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
         echo "Bank 4 left:", STUBS-*
@@ -6983,7 +7002,8 @@ ShapeTb
 ; BANK 6: the song and its groove, its speed, and the height of the paddles
 ; ======================================================================
 Extra6  dey
-        bmi Groove
+        bpl *+5
+        jmp Groove
         bne *+5
         jmp XSeed
         dey
@@ -6999,7 +7019,168 @@ Extra6  dey
         dey
         bne *+5
         jmp ShGo
+        dey
+        bne *+5
+        jmp PadMove
         jmp GrvPick             ; goes on with Drift
+
+; The paddle's height: less on later levels, 4 more for each step of the
+; multiplier, and enough for all three notes while chords are about.
+PadMove ldy Phase               ; two players, each on their own: no time in
+        dey                     ; the frames with the hits and the composer
+        dey
+        bpl ReadPd1
+        lda RD+Two
+        bpl ReadPd1
+        ldx PadH2
+        jmp PadH2X
+ReadPd1 ldy Mult
+        jsr PadWant
+PadGoal cmp PadH                ; change it smoothly
+        beq PadHOk
+        bcc PadLess
+        inc PadH
+        inc PadH
+        bne PadHOk
+PadLess dec PadH
+PadHOk  lda PadH
+        ldy RD+Two
+        bpl PadH2Ok
+        ldy Mult+1              ; the second player's, in the same way
+        jsr PadWant
+PadGoa2 ldx PadH2
+        sta Temp4
+        cpx Temp4
+        beq PadH2X
+        bcc PadMor2
+        dex
+        dex
+PadMor2 inx
+        bne PadH2X
+PadH2Ok tax
+PadH2X  stx PadH2
+        lda #FIELD_H            ; lowest place for its top
+        sec
+        sbc PadH
+        sta Temp4
+        lda PadH
+        lsr
+        sta Temp
+        lda PadTop
+        sta Temp3
+        lda RD+Comp
+        lsr
+        bcc PadHum1
+        lda RD+Rob1
+        jsr RobCalc
+        jmp PadSet1
+PadHum1 lda PadRaw
+        bit SWCHB               ; difficulty switch on A: turns the other way
+        bvc PadDir1
+        eor #$FF
+        sec
+        adc #FIELD_H
+PadDir1 jsr PadCalc
+PadSet1 sta PadTop
+        lda RD+Two
+        beq PadOne
+        lda RD+PadTop2
+        sta Temp3
+        lda RD+PadRaw2
+        bit SWCHB               ; the second one's switch: on B, Stella's up
+        bmi PadDir2             ; key goes up
+        eor #$FF
+        sec
+        adc #FIELD_H
+PadDir2 tax
+        lda PadH2
+        lsr
+        sta Temp
+        lda #FIELD_H
+        sec
+        sbc PadH2
+        sta Temp4
+        lda RD+Comp
+        and #2
+        beq PadHum2
+        lda RD+Rob2
+        jsr RobCalc
+        jmp PadSet2
+PadHum2 txa
+        jsr PadCalc
+PadSet2 sta WR+PadTop2
+        lda RD+Two
+        bpl PadOne
+        lda RD+Alive            ; who is out has no paddle: it is below the
+        lsr                     ; field
+        tax
+        bcs PadIn1
+        lda #HIDDEN
+        sta PadTop
+PadIn1  txa
+        bne PadOne
+        lda #HIDDEN
+        sta WR+PadTop2
+PadOne
+        rts
+
+; A = the line the middle of a paddle points at, Temp = half its height,
+; Temp3 = its top now, Temp4 = the lowest place for that. Gives the new top.
+PadCalc sec
+        sbc Temp
+        bcs PadLow
+        lda #0
+PadLow  cmp Temp4
+        bcc PadOk
+        lda Temp4
+PadOk   clc                     ; average with the last frame to stop jitter
+        adc Temp3
+        ror
+        adc #0
+        cmp Temp4
+        bcc PadSet
+        lda Temp4
+PadSet  rts
+
+; height of a paddle with multiplier Y. For a chord it is as high as that one
+; needs, but at least a bit higher than usual
+PadWant ldx Level
+        lda PadTab,x
+        clc
+        adc PadPlus-1,y
+        ldy RD+WideT
+        beq PadWanX
+        adc #8
+        cmp RD+WideH
+        bcs PadWanX
+        lda RD+WideH
+PadWanX rts
+
+; the same for a computer: at most 5 lines a frame towards that
+RobCalc sec
+        sbc Temp
+        bcs RobLow
+        lda #0
+RobLow  cmp Temp4
+        bcc RobOk
+        lda Temp4
+RobOk   sec
+        sbc Temp3
+        bcc RobUp
+        cmp #6
+        bcc RobGo
+        lda #5
+        clc
+        bcc RobGo
+RobUp   cmp #-5
+        bcs RobGo
+        lda #-5
+RobGo   clc
+        adc Temp3
+        rts
+PadTab  .byte 44,42,40,38,37,36,35,34,33,32   ; height of the paddle
+        .byte 31,30,29,28,27,26,25,24,23,22,20,18,16,14
+PadPlus .byte 0,4,8,12                  ; more for each multiplier
 
 ; What the backing track plays in this step. Temp = drum (place in DrCV) or 0,
 ; Temp2 = bass note (as in ScaleF) or 0
@@ -7117,9 +7298,9 @@ GrvGo   lda Temp3               ; 6 patterns for each groove, 16 bytes each
         jmp Drift
 GrvPat  .byte 0,0,1,2,3,2,3,4
 DrumNo  .byte 0,cKick2-DrCV,cSnar2-DrCV,cHat-DrCV,cClap-DrCV,cTomH-DrCV,cTomM-DrCV,cTomL-DrCV,cOpen-DrCV,cRim-DrCV,cBell-DrCV,cCrash-DrCV,cKick-DrCV,cSnare-DrCV
-BarTab6 .byte 16,16,12,12,16,16,12,16,16,16
-Partner6 .byte 7,4,6,3,1,0,2,0,7,5
-StyTmp  .byte 0,1,0,0,1,0,1,-1,3,1 ; frames per beat more or less
+BarTab6 .byte 16,16,12,12,16,16,12,16,12,16 
+Partner6 .byte 7,9,6,3,5,0,2,0,6,5 
+StyTmp  .byte 0,1,0,0,0,0,1,-1,1,1 ; frames per beat more or less
 ; the bass of each chord: its root, its fifth or so, and a high note
 BassT1
         .byte $4F,$52,$57,$50
@@ -7156,10 +7337,12 @@ BassT3
         .byte $17,$13,$17,$14
 ScNo4
 
+        repeat 2
 .S      set 0
-        repeat SCALES
+        repeat SCALES/2
         ds 11,.S*4
 .S      set .S+1
+        repend
         repend
 
 ; The screen with a song's code. The paddle changes the digit that blinks, a
@@ -7204,7 +7387,7 @@ SgPos
         ldx #NONE               ; as in the count-in, so that the paddle is put
         stx BBar                ; in its place
         sta BStep
-        lda #7*11
+        lda #10*11
         sta WR+ScOfs
         lda #20
         sta SgWait
@@ -7589,7 +7772,7 @@ RtSong  lda RD+StartLv
         eor RD+Batch2
         ora #$80                ; (never 0)
         sta Rand+1
-        ldx #24
+        ldx #8
 RtRnd   lsr Rand+1              ; 16-bit shift register
         ror Rand
         bcc *+8
@@ -7600,6 +7783,18 @@ RtRnd   lsr Rand+1              ; 16-bit shift register
         bne RtRnd
         lda Rand+1              ; the first two digits
         jsr SeedBcd
+        and #$FE                ; the second one odd or even: the other keyboard
+        sta Temp2               ; in the second ten songs
+        lda RD+Batch2
+        eor Temp4
+        ldy Temp4
+        cpy #10
+        bcc RtKb
+        cpy #20
+        bcs RtKb
+        eor #1
+RtKb    and #1
+        ora Temp2
         sta WR+SongSd
         lda Rand                ; level 1 to 19, but not the drum levels
         and #15
@@ -7698,6 +7893,12 @@ SeedOk  lda RD+SongSd+1         ; the scale: level + last digit
         clc
         adc SongNo
         jsr Mod10
+        lda RD+SongSd           ; and its keyboard: odd or even
+        lsr
+        txa
+        bcc *+4
+        adc #10-1               ; carry is set
+        tax
         lda ScNo11,x
         sta WR+ScOfs
         lda RD+SongSd+1         ; the groove: 3 * level + the digit before
@@ -7745,6 +7946,7 @@ SeedBc1 cmp #$A0
         sbc #$60
 SeedBc2 rts
 ScNo11  .byte 0,11,22,33,44,55,66,77,88,99
+        .byte 110,121,132,143,154,165,176,187,198,209
 
 ; The grooves: 6 patterns each, thin, main, main again, full, full again, and the
 ; one that leads to the next section. Low four bits: a drum (DrumNo), bits 4
@@ -7775,12 +7977,12 @@ Grooves
         .byte $11,$00,$13,$00,$22,$00,$33,$00,$22,$00,$13,$03,$00,$00,$00,$00
         .byte $11,$00,$03,$03,$32,$00,$21,$00,$32,$00,$03,$00,$00,$00,$00,$00
         .byte $11,$00,$00,$00,$22,$00,$02,$00,$15,$06,$07,$0D,$00,$00,$00,$00
-        .byte $11,$00,$00,$00,$00,$00,$03,$00,$02,$00,$10,$03,$00,$00,$00,$00 ; break
-        .byte $11,$00,$11,$00,$02,$00,$00,$02,$00,$02,$11,$00,$02,$00,$00,$02
-        .byte $11,$00,$11,$03,$02,$00,$33,$02,$00,$02,$11,$03,$02,$20,$03,$02
-        .byte $11,$03,$11,$03,$02,$03,$13,$32,$03,$02,$11,$11,$02,$03,$23,$02
-        .byte $11,$03,$11,$03,$02,$33,$03,$12,$03,$02,$11,$00,$23,$03,$0D,$03
-        .byte $11,$00,$11,$00,$02,$02,$11,$02,$02,$01,$12,$02,$05,$06,$07,$07
+        .byte $11,$00,$00,$00,$00,$00,$19,$00,$00,$00,$09,$00,$00,$00,$00,$00 ; son
+        .byte $11,$00,$03,$09,$00,$03,$19,$00,$02,$00,$19,$00,$29,$00,$03,$00
+        .byte $11,$00,$03,$29,$00,$03,$19,$01,$02,$00,$19,$03,$29,$00,$33,$00
+        .byte $11,$03,$03,$29,$03,$03,$19,$01,$12,$03,$19,$03,$39,$03,$21,$03
+        .byte $11,$03,$01,$39,$03,$03,$19,$01,$22,$03,$19,$03,$29,$03,$38,$03
+        .byte $11,$00,$03,$29,$00,$03,$19,$00,$15,$05,$06,$06,$07,$07,$0D,$02
         .byte $19,$00,$00,$09,$00,$00,$29,$00,$20,$00,$09,$00,$00,$09,$10,$00 ; bossa
         .byte $11,$00,$03,$19,$23,$00,$09,$20,$21,$00,$09,$10,$13,$09,$00,$00
         .byte $11,$00,$03,$19,$23,$00,$09,$23,$21,$00,$09,$13,$13,$09,$30,$03
@@ -7799,12 +8001,12 @@ Grooves
         .byte $01,$13,$18,$03,$04,$13,$18,$03,$01,$13,$18,$03,$04,$23,$38,$03
         .byte $01,$13,$18,$03,$04,$13,$38,$03,$01,$11,$18,$03,$04,$33,$23,$01
         .byte $01,$00,$11,$00,$01,$00,$11,$00,$11,$01,$01,$01,$22,$02,$02,$0D
-        .byte $10,$00,$03,$00,$00,$00,$03,$00,$1C,$00,$00,$00,$00,$00,$03,$00 ; reggae
-        .byte $10,$00,$13,$00,$03,$00,$03,$00,$2C,$00,$13,$00,$03,$00,$03,$00
-        .byte $19,$00,$13,$00,$03,$10,$03,$09,$2C,$00,$03,$00,$39,$00,$03,$00
-        .byte $11,$00,$13,$03,$03,$10,$23,$00,$2C,$00,$13,$03,$01,$30,$03,$00
-        .byte $19,$00,$13,$03,$03,$10,$23,$09,$2C,$09,$13,$33,$03,$00,$08,$03
-        .byte $10,$00,$13,$00,$03,$00,$02,$00,$15,$05,$05,$06,$06,$07,$07,$0D
+        .byte $11,$00,$00,$03,$00,$00,$11,$00,$00,$03,$00,$00,$00,$00,$00,$00 ; afro 6/8
+        .byte $11,$00,$09,$10,$09,$09,$21,$09,$00,$19,$00,$09,$00,$00,$00,$00
+        .byte $11,$00,$09,$10,$02,$09,$21,$09,$00,$12,$00,$39,$00,$00,$00,$00
+        .byte $11,$00,$19,$13,$02,$09,$21,$09,$33,$12,$03,$29,$00,$00,$00,$00
+        .byte $11,$03,$19,$21,$02,$09,$31,$09,$23,$12,$01,$19,$00,$00,$00,$00
+        .byte $11,$00,$09,$10,$02,$09,$25,$05,$06,$07,$07,$0D,$00,$00,$00,$00
         .byte $11,$00,$00,$00,$01,$00,$00,$02,$10,$00,$00,$00,$01,$00,$00,$02 ; dembow
         .byte $11,$00,$00,$12,$01,$00,$02,$00,$11,$00,$00,$22,$01,$00,$02,$00
         .byte $11,$03,$00,$12,$01,$03,$22,$03,$11,$03,$00,$22,$01,$03,$32,$03

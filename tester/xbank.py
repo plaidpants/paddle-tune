@@ -1,6 +1,6 @@
 # every label used in a bank must be defined in that bank, the RAM part or a stub
 import re,sys
-src=open(sys.argv[1]).read()
+src=open(sys.argv[1] if len(sys.argv)>1 else 'game.asm').read()
 parts=re.split(r'(?m)^(?=        org \$[12345678]000)',src); head,banks=parts[0],parts[1:]
 bad=0
 defs=[set(re.findall(r'(?m)^([A-Za-z]\w*)',b)) for b in banks]

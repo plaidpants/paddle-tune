@@ -9,6 +9,7 @@ one you hit plays a note. The game composes a new song each time and launches th
 |---|---|
 | ![Title screen](screenshots/title.png) | ![One player](screenshots/one-player.png) |
 | ![Long notes](screenshots/long-notes.png) | ![Two players, a score each](screenshots/two-players.png) |
+| ![Quick notes](screenshots/quick-notes.png) | ![Music test](screenshots/music-test.png) |
 
 ## Play in Stella
 Open `game.bin`. Stella detects the paddle controller by itself. Click to start; F2 is RESET.
@@ -149,21 +150,34 @@ because the game puts a note on another row when a block is still in the way.
   a click after the last digit starts a game with that song (the 4 key: with two paddles).
   The levels after it are always the same too, so a code also stands for a whole game.
 
-**Low and high:** the four lowest rows are low notes, from about F2 up, on two rougher
-voices; the others are the melody, up to C6 or G6. **Scales:** ten, in turn: C major pentatonic,
-A minor, D dorian, C major, A harmonic minor, A blues, G major (high), C lydian, D major
-and an eastern A minor. The code decides where the turn starts.
+**Scales:** ten, in turn: C major pentatonic, A minor, D dorian, C major, A harmonic minor,
+A blues, G major, C lydian, D major and an eastern A minor. The code decides where the turn starts.
 
-**Grooves:** ten, in turn: pop, funk, shuffle, waltz, breakbeat, bossa, slow 12/8, house,
-reggae and dembow. Shuffle, waltz and 12/8 have 12 steps in a bar instead of 16. Each groove
+**Keyboards:** each scale has two, and the second digit of the four (odd or even) picks one,
+so it changes from level to level. Some songs have all rows in one register: low, middle or
+high. Others split the rows into a low and a high part: in the middle (5 and 6 rows), near
+the bottom (3 or 4 low rows) or near the top (3 high rows). The parts have a gap in pitch
+between them and play differently:
+
+- Bass: single low notes on the first beat and the middle of the bar, on the lowest note
+  of the chord or one a bit above it. They ring longer. The tune stays in the high part.
+- Answers: both parts have a tune, and they take turns within the bar.
+
+The tune changes parts only when there is time to get there with the paddle.
+
+**Grooves:** ten, in turn: pop, funk, shuffle, waltz, son clave, bossa, slow 12/8, house,
+Afro 6/8 and dembow. Shuffle, waltz, 12/8 and 6/8 have 12 steps in a bar instead of 16. Each groove
 also decides on which steps the blocks may land, so the tune is syncopated the same way.
 Every other section of a song changes to a related groove, and every fourth bar ends in a
-fill. `music.py` in `tester/` holds the scales and patterns in a readable form and
+fill. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
 makes the tables in `game.asm`.
 
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
 kit from `sound-test/`.
+
+## Music test
+`music-test/` has a ROM that plays random songs for you to rate, see its README.
 
 ## Tester
 `tester/tester.py` runs the ROM in a simulator with a computer player. It needs
