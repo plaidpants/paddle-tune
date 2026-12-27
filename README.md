@@ -22,15 +22,16 @@ A ball you hit bounces off the paddle and flies away to the right.
 
 - Single block: one note.
 - Two to four blocks in a row: quick notes.
-- Long bar: a held note. Keep the paddle on it until it is absorbed.
-- Diving block: waits on the right, then dives at double speed.
+- Long bar: a held note, in four lengths. Keep the paddle on it until it is
+  absorbed. The two longest have a gap and a small block that marks their end.
+- Diving block: glides in, almost stops on the right, then dives.
 - Fast block: comes in at double speed.
-- Marching block: one jump per sixteenth note, and up and down.
-- Formation: four blocks fly in together, stop, bob up and down, then come on.
-- Wide block: splits in 2 or 3 when hit. The parts fly out and come back one
-  after another; catch each of them.
-- Chord: three long bars together. The paddle grows to cover them; aim for the
-  middle one.
+- Marching block: comes on in smooth surges, one on every beat.
+- Formation: four blocks fly in together, sway back, then come on.
+- Wide block: splits in 2 when hit, the double-width one in 3. The parts fly out
+  and come back one after another, the first after 8 steps, then every 4 steps.
+- Chord: three long bars together. The paddle grows well before the first one
+  arrives and covers all three; aim for the middle one.
 - White block at 45 degrees: bounces off the walls on its way in.
 - White block coming straight in: flies back out in an arc when hit, and
   returns at another height eight steps later. Catch it again.
@@ -39,11 +40,17 @@ A ball you hit bounces off the paddle and flies away to the right.
 multiplier, which also changes the wall colour and fills out the backing track.
 A miss resets it.
 
-**Energy:** the length of the walls. A miss costs 2 of 16, a hit gives 1 back.
-The game ends when it runs out.
+**Paddle:** 40 lines high on level 1, 20 from level 8. Every step of the
+multiplier adds 4 lines; a miss takes them away.
 
-**Levels:** each level is one song. It closes with a short melody over F, G and
-C chords while the music slows down, then a last chord. After it, every row that
+**Energy:** the length of the walls. A miss costs 2 of 16, a hit gives 1 back.
+The game ends when it runs out, and the final score screen follows; its top line
+shows the high score (red) and the level you reached (blue). Click to go on.
+
+**Levels:** each level is one song. It closes with a short melody and one of four
+endings, never the same twice running: a long note and a rising run, a sudden stop,
+four quick notes and a falling run, or a big chord. The tempo drifts a little from bar
+to bar (`TempoVar`). After the ending, every row that
 lights up is worth 10 points; each miss leaves one row dark, and a perfect song
 earns 100 more. Levels get
 faster up to level 8. Energy is full again at the start of each level.
@@ -70,4 +77,4 @@ crashes. It reports misses per wave, frame lengths and drawing errors.
 **Title screen:** the last score (yellow) alternates with the high score (red).
 The high score lasts until the console is switched off.
 
-`step1/`, `step2/`, `step2b/`, `step3/`, `step4/` and `step5/` hold earlier versions.
+`step1/`, `step2/`, `step2b/`, `step3/`, `step4/`, `step5/` and `step6/` hold earlier versions.
