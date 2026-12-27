@@ -8,8 +8,9 @@
 ; How it works
 ; ------------
 ; Everything runs on one music clock. A "step" is a sixteenth note and
-; lasts about 11 frames on level 1 and 7 on the hardest; the tempo also
-; drifts a little from bar to bar (TempoVar). A ball covers exactly
+; lasts about 11 frames on level 1 and 7 on the hardest. The tempo is kept
+; in frames per beat (TempoB), so it can change in small steps; it follows
+; the kind of balls that come (WaveTmp). A ball covers exactly
 ; 16 pixels per step (fast ones 32), so its position is worked out from
 ; the number of steps left until it is due. That means every ball lands
 ; on the beat, whatever its speed.
@@ -48,7 +49,11 @@ ROW_H     = 16
 FIELD_H   = ROWS*ROW_H  ; 176
 WALL_H    = 4
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
-LEVELS    = 8           ; difficulty stops rising after this many
+LEVELS    = 24          ; difficulty stops rising after this many
+STARTS    = 20          ; SELECT offers this many
+LISTED    = 10          ; levels with a list of waves; the rest is random
+BEAT_MIN  = 28          ; fastest tempo: frames per beat
+BEAT_MAX  = 48          ; slowest, apart from the ending
 
 ; The waves: kinds of balls that come for 4 bars
 W_CALM  = 0
@@ -158,7 +163,9 @@ Pend2     = ScR+23      ; a second note that is due now
 PendRow2  = ScR+24
 JudgeS    = ScR+25      ; Pend and PendRow meanwhile
 HitBy     = ScR+27      ; not 0: the second player hit the last note
-CARTRAM   = ScR+28
+TempoB    = ScR+28      ; frames per beat
+ScoreCol  = ScR+29
+CARTRAM   = ScR+30
 
         seg.u vars
         org $80
@@ -192,7 +199,7 @@ Streak  ds 1
 Misses  ds 1            ; in this song
 Score   ds 3            ; decimal, low byte first
 Timer   ds 1
-Tempo   ds 1            ; frames per step
+Tempo   ds 1            ; frames in this step
 Phase   ds 1            ; frame in step
 Sub     ds 1            ; pixels moved in this step
 SubH    ds 1            ; the same in half pixels
@@ -231,7 +238,7 @@ FlashH  ds 1
 FlashM  ds 1
 HitCol  ds 1
 WallCol ds 1
-ScCnt   ds 1            ; score display: rows still to work out
+ScCnt   ds 1            ; score display: 1 = digits picked, picture not yet
 Dig1    ds 1
 Dig2    ds 1
 Dig3    ds 1
@@ -280,9 +287,15 @@ KBall   = $FE
         repend
         endm
 
-        mac ARC_SPEED           ; 256 table places in 8 steps, for 7 to 12 frames
-ArcHi{1}   .byte 4,4,3,3,2,2
-ArcLo{1}   .byte 146,0,142,51,233,171
+        mac ARC_SPEED           ; 256 table places in 2 beats, from BEAT_MIN to
+ArcHi{1}                          ; BEAT_MAX frames per beat
+        .byte 4,4,4,4,4,3,3
+        .byte 3,3,3,3,3,3,3
+        .byte 3,2,2,2,2,2,2
+ArcLo{1}
+        .byte 146,106,68,33,0,225,196
+        .byte 168,142,118,94,72,51,31
+        .byte 12,250,233,216,200,185,171
         endm
         mac ARC_TO              ; row an arc ball returns to
         .byte 2,4,5,1,1,3,3,5,5,7,7
@@ -312,12 +325,17 @@ Progs{1}   .byte 0,1,2,3           ; in C: C  Am F  G
         endm
 
 ; --- the same bytes sit in every bank, so switching is safe -----------
-STUBS   = $FFB0
-CallDig = STUBS+12                 ; bank 0 calls the score display in bank 2
-CallCmp = STUBS+22              ; bank 1 calls the composer in bank 3
+STUBS   = $FFA6
+CallDg1 = STUBS                 ; bank 1 calls the score display in bank 2
+CallDig = STUBS+22                 ; bank 0 calls the final score in bank 2
+CallCmp = STUBS+32              ; bank 1 calls the composer in bank 3
         mac BANK_ENDS
-        org {1}+$FB0
+        org {1}+$FA6
         rorg STUBS
+        sta $FFF8
+        jsr Digits
+        sta $FFF7
+        rts
         sta $FFF9               ; $FFB0: bank 0 calls the two-player kernel
         jmp Field2
         sta $FFF6               ; $FFB6: bank 3 returns
@@ -381,8 +399,6 @@ ClrPos  sta WR+PosP,x
         lda #8                  ; until the first real scores
         sta PadH
         jsr PlacePad
-        ldy #0
-        jsr CallDig
         jmp Overscan
 
 ; The paddle never moves sideways, so it is placed only once.
@@ -412,7 +428,7 @@ MainLoop
         sta VSYNC
 
         lda INTIM               ; see the timer note in the overscan part
-        lda #32
+        lda #31
         sta TIM64T
         jsr Diagonal
         lda Playing
@@ -472,6 +488,8 @@ WaitVB  lda INTIM
         bne WaitVB
 
         ; --- score: 6 digits, 5 rows of 2 lines, drawn with the playfield ---
+        lda RD+ScoreCol
+        sta COLUPF
         ldy #9
         ldx #4
         sta WSYNC
@@ -700,14 +718,10 @@ FieldEnd                        ; we are in the blank line below the field
         sta PF1
         lda Wall2,y
         sta PF2
-        lda INTIM
-        lda #WALL_H             ; 4 * 64 cycles, then to the end of the line
-        sta TIM64T
-        ldy #0
-        jsr CallDig             ; the wall stands still: time to work out the
-BotWall lda INTIM               ; score for the next frame
+        ldx #WALL_H
+BotWall sta WSYNC
+        dex
         bne BotWall
-        sta WSYNC
 SplEnd  lda #%00110000
         sta CTRLPF
         lda #%10000010
@@ -725,10 +739,8 @@ SplDone lda #%10000010          ; after the title
 SplPad  dex
         bne SplPad
         lda INTIM
-        lda #5                  ; always the same time for the digits
+        lda #5
         sta TIM64T
-        ldy #0
-        jsr CallDig
 SplWait lda INTIM
         bne SplWait
         beq SplEnd
@@ -742,7 +754,7 @@ OsPad   dex                     ; of a line, so every frame has 262 lines
                                 ; read before it is set again. If it is set on
                                 ; the exact cycle that it wraps, it stays in
                                 ; fast mode and the frame length goes wrong.
-        lda #38
+        lda #39
         sta TIM64T
         inc Frame
         jmp $FFD6
@@ -1039,18 +1051,23 @@ RowSpl  jsr X16
         sta Temp2
         lda #0                  ; no end cap
         sta Temp4
-        lda #1                  ; it is never held
-        sta Temp
         lda Kind,x
         bmi RowSpl3
         lda #4                  ; columns of 4 pixels
-        sta Temp3
-        lda #16-1
-        jmp BarW
+        bne RowSplW
 RowSpl3 lda #8
-        sta Temp3
-        lda #32-1
-        jmp BarW
+RowSplW sta Temp3
+        asl
+        asl
+        tay
+        dey                     ; its last pixel
+        tya
+        ldy Dist,x
+        beq RowSplF
+        bpl BarInJ
+RowSplF ldy #1                  ; it is never held
+        jmp BarLate
+BarInJ  jmp BarIn
 
 PutSolo lda PTab,y
         sta WR+PosP,x
@@ -1071,7 +1088,7 @@ PutSolo lda PTab,y
 ; --- long note: a player of up to 32 pixels in 8 columns, and 8 pixels
 ;     of missile that mark the end. The longer ones have a gap there. --
 RowBar  jsr X16
-        sta Temp2               ; x, may be negative
+        sta Temp2               ; x, negative when it is far past the paddle
         lda Kind,x
         lsr
         lsr
@@ -1083,52 +1100,70 @@ RowBar  jsr X16
         sta Temp3
         lda BarCap,y
         sta Temp4
-        lda Kind,x              ; held: it ends at the paddle
-        asl                     ; carry = not held
-        lda #PAD_X
-        bcc BarLim
-        lda #1
-BarLim  sta Temp
         lda BarEnd,y
-BarW    clc                     ; its last pixel
-        adc Temp2
-        ldy Dist,x              ; still to come: it can't be gone yet
-        bpl BarOn
-        cmp #0                  ; Its right end can jump from above 0 to below
-        bmi BarGone             ; it, so look for both. Missed long notes used
-        cmp Temp                ; to stay around for ever at high speed.
-        bcs BarOn
-BarGone lda #0                  ; the tail is gone too
-        sta Kind,x
-        jmp Empty
-BarHid  lda #0
-        jmp Empty
-BarOn   lda Temp2               ; below BAR_NEG: on screen or right of it,
-        cmp #160                ; from there on: left of it
-        bcc BarLeft
-        cmp #BAR_NEG
-        bcc BarHid
-BarLeft cmp Temp                ; cut columns off the left end
-        bcc BarCut
-        cmp #BAR_NEG
-        bcc BarSet
-BarCut  dec Temp3
-        clc
-        adc #4
-        ldy Temp3
-        bne BarLeft
-        beq BarTail             ; only the missile is left
-BarSet  tay
-        eor #$FF                ; columns up to the right edge:
-        sec                     ; (160 - x) / 4
+        ldy Dist,x
+        beq BarHere
+        bmi BarHere
+BarIn   lda Temp2               ; --- still coming: cut it off at the right
+        cmp #160
+        bcs BarHid
+        tay
+        eor #$FF                ; columns up to the edge: (160 - x) / 4
+        sec
         adc #160
         lsr
         lsr
         cmp Temp3
         bcs BarPut
         sta Temp3
+        bcc BarPut
+BarHid  lda #0
+        jmp Empty
+BarHere pha                     ; --- at the paddle
+        ldy #HIT_X              ; held: it ends right in front of it
+        lda Kind,x
+        bpl BarCov
+        lda PadTop              ; not held, but a paddle is there: the same
+        jsr Covers
+        bcs BarCov
+        lda RD+Two
+        beq BarFree
+        lda RD+PadTop2
+        jsr Covers
+        bcs BarCov
+BarFree ldy #1
+BarCov  pla
+BarLate clc                     ; A = its last pixel, Y = where it is cut off
+        adc Temp2
+        bmi BarGone
+        sty Temp
+        cmp Temp
+        bcc BarGone
+        lda Temp2
+        bmi BarCut
+        cmp Temp
+        bcs BarPutT
+BarCut  lda Temp3               ; columns that are left, rounded up; the end
+        asl                     ; mark hides the rest
+        asl
+        clc
+        adc Temp2
+        sec
+        sbc Temp
+        beq BarNoC
+        bmi BarNoC
+        clc
+        adc #3
+        lsr
+        lsr
+        sta Temp3
+        lda Temp
+BarPutT tay
 BarPut  lda PTab-1,y            ; wide players sit one pixel right
         sta WR+PosP,x
+        bne BarTail
+BarNoC  lda #0
+        sta Temp3
 BarTail lda #$37
         sta WR+Ctl,x
         lda Temp4
@@ -1137,9 +1172,12 @@ BarTail lda #$37
         adc Temp2
         cmp #153
         bcs BarNoM
-        cmp Temp
+        ldy Dist,x
+        beq BarMLim
+        bpl BarMOn
+BarMLim cmp Temp
         bcc BarNoM
-        tay
+BarMOn  tay
         lda PTab+1,y
         sta WR+PosM,x
         lda #2
@@ -1147,9 +1185,35 @@ BarTail lda #$37
 BarNoM  lda #0
 BarM    sta WR+MOn,x
         jmp RowPut
-BAR_NEG = $A8
-BarCols .byte 8,6,8,8           ; for each length: columns, place of the end
-BarCap  .byte 32,0,48,64        ; mark, last pixel
+BarGone lda #0                  ; the tail is gone too
+        sta Kind,x
+        jmp Empty
+
+; does a paddle with its top at line A touch row X? Carry: yes. Keeps X, Y
+; For a chord, X is its top row (the others copy it), and one of the three
+; is enough, as in Touch.
+Covers  sta Temp
+        lda Kind,x
+        and #15
+        cmp #K_CHO
+        beq CoversC
+        lda #0
+        beq CoversD
+CoversC lda #4*ROW_H
+CoversD clc
+        adc KRowY,x
+        clc
+        adc #BLOCK_H-1
+        cmp Temp
+        bcc CoversX
+        lda Temp
+        clc
+        adc PadH
+        sbc #0
+        cmp KRowY,x
+CoversX rts
+BarCols .byte 8,4,8,8           ; for each length: columns, place of the end
+BarCap  .byte 32,16,48,64        ; mark, last pixel
 BarEnd  .byte 39,23,55,71
 
 RowFly  lda Dist,x              ; hit: flies off to the right
@@ -1277,13 +1341,13 @@ DiagSet clc
 
 ; In its arc: a table gives the way out and back, another the height,
 ; added to a steady move from the old row to the new one.
-InArc   ldx Tempo
+InArc   ldx RD+TempoB
         lda ArcT+1
         clc
-        adc ArcLo0-7,x
+        adc ArcLo0-BEAT_MIN,x
         sta ArcT+1
         lda ArcT
-        adc ArcHi0-7,x
+        adc ArcHi0-BEAT_MIN,x
         bcc ArcOk
         lda #$FF                ; never start the next arc by itself
 ArcOk   sta ArcT
@@ -1503,14 +1567,28 @@ JudgeTw lda Pend
 JudgeOk jsr WhiteB
         jsr Sound
         jsr Fliers
-        lda Phase               ; the composer's frame has no time for this
-        cmp #1
-        beq GameX               ; nor does the frame that starts a song
-        ldx Phase
-        inx
-        cpx Tempo
+        lda BBar                ; the frame that starts a song is full
+        bpl GameDsp
+        lda BStep
+        cmp #15-LEAD
         beq GameX
-        jsr Colors
+GameDsp lda Playing             ; the score display: first the digits, then the
+        cmp #S_PLAY             ; picture, all at once so that it never shows a
+        bne GameDig             ; mix. During a song in the two frames of a step
+        lda Phase               ; that have most time.
+        cmp #5
+        beq GameDig
+        cmp #6
+        bne GameNoD
+GameDig ldy #0
+        jsr CallDg1
+GameNoD lda Phase               ; the composer's frame has no time for this
+        cmp #2                  ; nor does the one with the hits
+        bcs GameCol
+        lda Playing
+        cmp #S_PLAY
+        beq GameX
+GameCol jsr Colors
 GameX   jmp $FFDC
 
 ; ======================================================================
@@ -1556,7 +1634,7 @@ SplGo
         lda RD+StartLv
         clc
         adc #1
-        cmp #LEVELS
+        cmp #STARTS
         bcc SelOk
         lda #0
 SelOk   sta WR+StartLv
@@ -1852,6 +1930,11 @@ LevelOk sta Level
         lda SectTab,x
         sta Sects
         lda TempoTab,x
+        clc
+        adc #1
+        sta WR+TempoB
+        lsr
+        lsr
         sta Tempo
         lda #7
         sta Tight
@@ -1891,8 +1974,21 @@ ClkRun  inc Phase
         sta Phase
         jsr Advance
         jsr Backing
+        lda BStep               ; this step's share of the beat
+        and #3
+        tax
+        lda RD+TempoB
+        clc
+        adc StepTab,x
+        lsr
+        lsr
+        sta Tempo
         jmp ClkSub
-ClkNew  cmp #3                  ; compose one frame later, to share the load,
+ClkNew  cmp #4
+        bne ClkNew2
+        jsr Drift
+        jmp ClkSub
+ClkNew2 cmp #3                  ; compose one frame later, to share the load,
         bcc ClkCmp              ; and the slowest parts on the one after
         bne ClkSub
         lda RD+Two              ; then the extra notes for two players
@@ -2059,6 +2155,20 @@ AdvLate jsr Steps4
         adc Dist,x              ; due if 0 >= Dist > -notes
         beq AdvNo
         bmi AdvNo
+        cmp #1                  ; the longest notes have a gap before their end
+        beq AdvEndN             ; mark: nothing is due there, and the sound
+        lda Dist,x              ; fades, so that the end is heard as a note
+        bpl AdvEndN
+        cmp #-1
+        beq AdvEndN
+        cpy #K_BAR
+        bne AdvEndN
+        lda Kind,x
+        bmi AdvNo
+        lda #6
+        sta Dec0
+        bne AdvNo
+AdvEndN
         lda Dist,x
         beq AdvDue
         bpl AdvNo
@@ -2137,15 +2247,32 @@ NoTouch lda Phase
         jmp Miss
 JudgeX  rts
 ; does a paddle with its top at line A touch the ball in row X? Carry: yes
+; For a chord, one of the three is enough.
 Touch   sta Temp
-        lda RowY,x
+        lda #0
+        sta Temp2
+        lda Kind,x
+        and #15
+        cmp #K_BAR
+        bne TouchGo
+        cpx #ROWS-2
+        bcs TouchGo
+        lda Kind+2,x
+        and #15
+        cmp #K_CHO
+        bne TouchGo
+        lda #2*ROW_H
+        sta Temp2
+TouchGo lda RowY,x
         clc
         adc #BLOCK_H-1
+        adc Temp2
         cmp Temp
         bcc TouchX
         lda Temp
         clc
         adc PadH                ; one more than its last line
+        adc Temp2
         sbc #0
         cmp RowY,x
 TouchX  rts
@@ -2198,7 +2325,7 @@ DiagHit lda #M_AWAY             ; otherwise it bounces away
         bpl AwaySet
         lda #4
 AwaySet sta AwayV
-        bne HitCnt
+        jmp HitCnt
 
 HitRow  cpy #K_BAR
         bne HitRun
@@ -2206,6 +2333,8 @@ HitRow  cpy #K_BAR
         and #$7F
         sta Kind,x
         jsr Chorus
+        lda #14                 ; the paddle keeps its colour while it holds
+        sta FlashH
         jsr Steps4
         clc
         adc Dist,x
@@ -2363,10 +2492,16 @@ MisCnt  lda #0
         lda #6
         sta FlashM
         inc Misses
+        lda Level               ; a miss costs 2, from level 21 on 3
+        cmp #STARTS
         lda Meter
-        sec
-        sbc #2
+        bcs MisHard
+        sbc #2-1                ; carry is clear
+        bcs MisLive
         bcc GameOver
+MisHard sbc #3
+        bcc GameOver
+MisLive
         sta Meter
         rts
 
@@ -2472,10 +2607,10 @@ StartArc
         eor #$FF
         adc #1
 ArcCnt  tay
-        ldx Tempo
+        ldx RD+TempoB
 ArcMul  lda ArcDY+1
         clc
-        adc ArcRise-7,x
+        adc ArcRise-BEAT_MIN,x
         sta ArcDY+1
         bcc ArcM2
         inc ArcDY
@@ -2494,10 +2629,10 @@ ArcPh   ldy Phase               ; hit a little late: catch up
         beq ArcSX
 ArcLate lda ArcT+1
         clc
-        adc ArcLo1-7,x
+        adc ArcLo1-BEAT_MIN,x
         sta ArcT+1
         lda ArcT
-        adc ArcHi1-7,x
+        adc ArcHi1-BEAT_MIN,x
         sta ArcT
         dey
         bne ArcLate
@@ -2543,15 +2678,16 @@ BkPlay  cmp #8
 BkClose
         tay
         ldx RD+EndTyp           ; closing bars: most endings slow down on
-        cpx #E_COLD             ; every beat, or every second one
+        cpx #E_COLD             ; every step, or every second one
         beq BkSame
         lda BStep
         and RitTab,x
         bne BkSame
-        lda Tempo
-        cmp #15
+        lda RD+TempoB
+        cmp #60
         bcs BkSame
-        inc Tempo
+        adc #1                  ; carry is clear
+        sta WR+TempoB
 BkSame  cpy #9
         beq BkFinal
         lda BStep
@@ -2623,29 +2759,7 @@ BkLow   ldx #0
         lda #10*4+3
         sta Vol1
         rts
-BkSong  lda BStep               ; new bar: the tempo drifts a little, but not
-        bne BkWave              ; while an arc ball is on its way
-        lda DiagD
-        cmp #$80
-        beq BkTempo
-        lda ArcMode
-        cmp #M_BOUNCE
-        beq BkWave
-BkTempo lda BProg
-        asl
-        asl
-        asl
-        adc BBar                ; carry is clear
-        tax
-        ldy Level
-        lda TempoVar,x
-        clc
-        adc TempoTab,y
-        cmp #7
-        bcs BkTemp2
-        lda #7
-BkTemp2 sta Tempo
-BkWave  lda RD+WaveB
+BkSong  lda RD+WaveB
         cmp #W_MARCH*8
         bne BkMult
         lda #3                  ; marching bass
@@ -2753,18 +2867,66 @@ Snd1    sta Vol1
         sta AUDF1
 SndX    rts
 
+; The tempo goes one frame per beat at a time to where it should be: the
+; level's, a little quicker in each section, and a little slower or quicker
+; with the kind of balls. Never under a long note or an arc ball.
+Drift   lda BStep               ; just before a beat, and not in the closing bars
+        and #3
+        cmp #3
+        bne DriftX
+        lda BBar
+        cmp #8
+        bcs DriftX
+        lda Dec0                ; 0: a long note is sounding
+        beq DriftX
+        lda DiagD
+        cmp #$80
+        beq DriftOn
+        lda ArcMode
+        cmp #M_BOUNCE
+        beq DriftX
+DriftOn lda RD+WaveB
+        lsr
+        lsr
+        lsr
+        tax
+        ldy Level
+        lda WaveTmp,x
+        clc
+        adc TempoTab,y
+        clc
+        adc Sects
+        sec
+        sbc #1
+        cmp #BEAT_MIN
+        bcs Drift2
+        lda #BEAT_MIN
+Drift2 cmp RD+TempoB
+        beq DriftX
+        lda RD+TempoB
+        bcs DriftUp
+        sbc #0                  ; carry is clear: one less
+        bcs Drift3
+DriftUp adc #0                  ; carry is set: one more
+Drift3 sta WR+TempoB
+DriftX  rts
+
 Chord1  CHORD_SUB 1
 
 ; ======================================================================
-; Balls that bounce away. The hardware ball shows them; when more than
-; one is out, they take turns.
+; Balls that bounce away. The hardware ball shows them, one after another.
 ; ======================================================================
 Fliers  ldx #2
 FliLp   lda FlyX,x
         cmp #NONE
         beq FliNo
+        lsr                     ; faster and faster, to be out of the way of
+        lsr                     ; the next one
+        lsr
+        lsr
         clc
         adc #FLY
+        adc FlyX,x
         cmp #153
         bcc FliSet
         lda #NONE
@@ -2778,8 +2940,11 @@ FliNo   dex
         sta WR+BOn,x
 FliPick lda #NONE
         sta BlRow
+        ldx FlyI                ; one at a time, without flicker: stay with the
+        lda FlyX,x              ; one that is shown until it is gone
+        cmp #NONE
+        bne FliShow
         ldy #3
-        ldx FlyI
 FliNext dex
         bpl FliTry
         ldx #2
@@ -2807,21 +2972,13 @@ Colors  lda #0
         ldy Mult
         lda WallTab-1,y
         sta WallCol
-        lda BStep               ; walls pulse on the beat
-        and #3
-        bne NoPulse
-        lda WallCol
-        ora #$08
-        sta WallCol
-NoPulse lda FlashH
+        lda FlashH
         beq NoFlH
         dec FlashH
         ldx HitCol
 NoFlH   lda FlashM
         beq NoFlM
         dec FlashM
-        lda #COL_MISS
-        sta WallCol
 NoFlM   lda RD+Two
         beq ColOne
         lda RD+HitBy            ; two players: who hit it flashes
@@ -2852,7 +3009,7 @@ ScFinal cpy #S_FINAL            ; high score in red, level in blue
 ScCard  cpy #S_CARD
         bne ScCol
 ScBlue  lda #$9C
-ScCol   sta COLUPF
+ScCol   sta WR+ScoreCol
         rts
 
 WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
@@ -2863,16 +3020,16 @@ WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
 
 
 ; Per level: frames per step, 8-bar sections
-TempoTab .byte 11,10,10,9,9,8,8,7
-PadTab  .byte 40,36,32,28,26,24,22,20   ; height of the paddle
+TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
+        .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
+PadTab  .byte 44,42,40,38,37,36,35,34,33,32   ; height of the paddle
+        .byte 31,30,29,28,27,26,25,24,23,22,20,18,16,14
 PadPlus .byte 0,4,8,12                  ; more for each multiplier
-; The tempo drifts: frames more or less for each bar of a section, one line
-; for each chord progression
-TempoVar .byte 0,0,-1,-1,0,1,1,0
-        .byte 0,-1,-1,0,0,0,1,1
-        .byte 0,1,0,-1,-1,-1,0,0
-        .byte 0,0,1,0,-1,0,-1,-1
-SectTab .byte 2,2,2,2,3,3,3,3
+StepTab .byte 2,0,3,1           ; spreads the frames of a beat over its 4 steps
+; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
+WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1
+SectTab .byte 2,2,2,2,2,2,3,3,3,3
+        .byte 3,3,3,3,3,3,3,3,3,3,3,3,3,3
 ; Half pixels moved after each frame of a step, for 7 to 15 frames a step
 SubRow  .byte 0,7,15,24,34,45,57,70,84
 SubTab
@@ -2885,9 +3042,12 @@ SubTab
         .byte 0,2,5,7,10,12,15,17,20,22,25,27,30
         .byte 0,2,5,7,9,11,14,16,18,21,23,25,27,30
         .byte 0,2,4,6,9,11,13,15,17,19,21,23,26,28,30
-; The arc, for each tempo from 7: movement along the tables, and height of one row
+; The arc, for each tempo: movement along the tables, and height of one row
         ARC_SPEED 1
-ArcRise .byte 73,64,57,51,47,43
+ArcRise
+        .byte 73,71,68,66,64,62,60
+        .byte 59,57,55,54,53,51,50
+        .byte 49,48,47,46,45,44,43
 ArcTo1  ARC_TO
 ArcDir  .byte 0,0,0,0,0,1,1,2,2,2,2      ; 0 high, 1 lower, 2 downwards
 ;             -  run of 1-4  bar 45 arc fly fast dive march chord form split out
@@ -2942,7 +3102,7 @@ DrumV   .byte 8*4+3,4*4+3
 BeatRow .byte 0,1,1,2
 
 
-RitTab  .byte 3,$FF,7,3         ; for each ending: slow down when these are 0
+RitTab  .byte 0,$FF,1,0         ; for each ending: slow down when these are 0
 EndLen  .byte 15,8,15,13        ; steps in the last bar
 OutBeat .byte 1,0,4,0,2,0,4,0,1,0,4,0,2,2,2,2
 FinRow  .byte 1,3,5,7,8,10              ; the home chord runs up
@@ -3335,7 +3495,7 @@ SpTunes .byte 5,7,8,7,5,4,5,6,7,5       ; C E G E C A C D E C
         .byte 7,7,6,5,6,7,8,9,8,5       ; E E D C D E G A G C
 ; ======================================================================
 ; The score display. In one frame, pick the six digits: Dig1-6 = place in
-; the font. In the next two, work out the 5 rows of the picture.
+; the font. In the next, work out the 5 rows of the picture.
 ; ======================================================================
         mac DIG_ROW             ; row {1} from the top
         ldy Dig1
@@ -3362,22 +3522,16 @@ Digits  tya
 DigOn   lda ScCnt
         bne DigDraw
         jmp DigPick
-DigDraw cmp #3
-        beq DigTop
-        jmp DigLow
-DigTop  lda #2
+DigDraw lda #0
         sta ScCnt
         DIG_ROW 0
         DIG_ROW 1
         DIG_ROW 2
-        rts
-DigLow  lda #0
-        sta ScCnt
         DIG_ROW 3
         DIG_ROW 4
         rts
 
-DigPick lda #3
+DigPick lda #1
         sta ScCnt
         ldy Playing
         beq DigTit
@@ -3563,8 +3717,12 @@ ExtraOn lda RD+WaveC
         beq ExtraX
         ldx Level
         lda CStep               ; one step ahead already
-        and ExtMask,x
-        cmp #3
+        cpx #4                  ; from level 5 twice as often
+        bcs ExtraM
+        and #7
+        bpl ExtraC
+ExtraM  and #3
+ExtraC  cmp #3
         bne ExtraX
         lda Prog
         ldx CBar
@@ -3608,7 +3766,6 @@ RandAny lda Rand                ; good enough, and quick
         eor Frame
         eor SeedB
         rts
-ExtMask .byte 7,7,3,3,3,3,3,3   ; per level: on step 2 of 8, or of 4
 Compose lda Sects
         bpl CmpOn
         lda OutI                ; the closing melody
@@ -4115,7 +4272,7 @@ Chord3  CHORD_SUB 3
 ; --- pick the next wave: from the level's list, or on the last level
 ;     any but the two easiest -----------------------------------------
 NewWave lda Level
-        cmp #LEVELS-1
+        cmp #LISTED
         bcc WaveLst
         jsr RandMain
         and #15
@@ -4235,13 +4392,16 @@ CellPick
         .byte C_ONE,C_TWO,C_RUN2,C_BAR,C_MARCH,C_DIAG,C_RUN3,C_SPL2
         .byte C_TWO,C_RUN3,C_DIVE,C_FAST,C_FORM,C_MARCH2,C_ARC,C_SPL3
 ; The waves of each level, 4 or 6 of them. The last level picks its own.
-WaveTab .byte W_CALM,W_LONG,W_MARCH,W_ONES,0,0,0,0
-        .byte W_ONES,W_DIAG,W_FORM,W_MIX1,0,0,0,0
-        .byte W_RUNS,W_ARC,W_SPLIT,W_MIX1,0,0,0,0
-        .byte W_DIVE,W_CHORD,W_FORM,W_MIX1,0,0,0,0
-        .byte W_MARCH,W_ARC,W_SPLIT,W_FAST,W_CHORD,W_MIX2,0,0
-        .byte W_FORM,W_DIVE,W_DIAG,W_CHORD,W_SPLIT,W_MIX2,0,0
-        .byte W_FAST,W_CHORD,W_FORM,W_ARC,W_SPLIT,W_MIX2,0,0
+WaveTab .byte W_CALM,W_LONG,W_ONES,W_MARCH,0,0,0,0
+        .byte W_ONES,W_MARCH,W_DIAG,W_LONG,0,0,0,0
+        .byte W_ONES,W_FORM,W_LONG,W_RUNS,0,0,0,0
+        .byte W_MARCH,W_SPLIT,W_DIAG,W_MIX1,0,0,0,0
+        .byte W_RUNS,W_ARC,W_FORM,W_MIX1,0,0,0,0
+        .byte W_LONG,W_DIVE,W_SPLIT,W_MIX1,0,0,0,0
+        .byte W_MARCH,W_CHORD,W_ARC,W_FORM,W_RUNS,W_MIX1,0,0
+        .byte W_DIAG,W_FAST,W_SPLIT,W_LONG,W_CHORD,W_MIX1,0,0
+        .byte W_DIVE,W_ARC,W_FORM,W_CHORD,W_MARCH,W_MIX2,0,0
+        .byte W_FAST,W_SPLIT,W_RUNS,W_CHORD,W_DIAG,W_MIX2,0,0
 
 ; Closing melodies: four beats and the last note, all rows of the scale
 OutRow  .byte 9,8,7,6,5,0,0,0           ; A G E D C, down
@@ -4289,7 +4449,7 @@ FldNone lda #FIELD_H
 FldBall MASK_PTR KBall,MaskBal
         ldy #0
         sta WSYNC
-        lda #%00100000          ; ball 4 pixels wide
+        lda #%00100100          ; ball 4 pixels wide, in front of the notes
         sta CTRLPF
         sty PF0                 ; one blank line between wall and field
         sty PF1
