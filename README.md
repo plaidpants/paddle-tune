@@ -54,9 +54,10 @@ A ball you hit bounces off the paddle and flies away to the right.
 
 - Single block: one note.
 - Two to four blocks in a row: quick notes.
-- Long bar: a held note, in four lengths. Keep the paddle on it until it is
-  absorbed. The two longest have a gap and a small block at the end that sounds as a
-  note of its own.
+- Long bar: a long note, in four lengths. Keep the paddle there: it takes the block in
+  while the note sounds. At the end the last piece bounces off as a single block, and the
+  note sounds once more. The longer ones have a gap before that last piece. If you leave
+  early, the note stops and a single block bounces off at once; that costs nothing.
 - Diving block: glides in, almost stops on the right, then dives.
 - Fast block: comes in at double speed.
 - Marching block: comes on in smooth surges, one on every beat.
@@ -64,14 +65,21 @@ A ball you hit bounces off the paddle and flies away to the right.
 - Wide block: splits in 2 when hit, the double-width one in 3, also when you hit it
   late: any time before it has gone past the paddle. The parts fly out
   and come back one after another, the first after 8 steps, then every 4 steps.
-- Chord: two, three or four long bars together, with changing distances. Touching
-  any one of them plays the chord, and the paddle grows well before the first one.
-  The notes run up, down, or up and down, at four speeds. In some chords the inner
+- Chord: two, three or four long bars together, with changing distances. Only
+  the bars you touch sound, and are taken in like a long bar; the others go on, and you can still catch
+  them. One is enough to keep your energy. The paddle grows before each one, by as much as
+  that chord needs: a little for 2 notes, most for 4.
+  The notes you caught run up, down, or up and down, at four speeds. In some chords the inner
   bars come in later and stop sooner: two notes, then three or four, then two.
-- White block at 45 degrees: bounces off the walls on its way in, and keeps its path
-  if you miss it.
-- White block coming straight in: flies back out in an arc when hit, and
-  returns at another height eight steps later. Catch it again.
+- Blocks at 45 degrees: mostly in sets of 2, and from level 4 (one player) also
+  of 3. They follow each other along the same way, bounce off the walls, and all hit the
+  paddle at the same place, one step apart, with the same note. Each bounces off
+  diagonally, as fast as it came. A missed one keeps its path. With one player they
+  have the colour of the row where they will hit; with two they are white, because
+  they share their colour with the first paddle.
+- Arc block: comes straight in, flies back out in an arc when hit, and returns at
+  another height eight steps later. Catch it again. Its colour is always that of the
+  row where it lands next. A missed one goes on the way it was flying.
 
 **Score:** each note is worth 1 to 4 points. Every 8 hits in a row raises the
 multiplier, which also changes the wall colour and fills out the backing track.
@@ -80,9 +88,9 @@ A miss resets it.
 **Paddle:** 44 lines high on level 1, 32 on level 10, 22 on level 20, 14 from level 24. Every step of the
 multiplier adds 4 lines; a miss takes them away.
 
-**Two players, a score each:** player 1 (white, wide paddle) has the top score and
-life bar, player 2 (narrow paddle) the bottom ones. The paddles are in the
-same column and may overlap. Both have to catch every note, and each is judged alone.
+**Two players, a score each:** player 1 (white) has the top score and
+life bar, player 2 the bottom ones. Both paddles are equally thick. The second one stands
+a little further to the right, so you see both when they overlap. Both have to catch every note, and each is judged alone.
 Now and then two notes arrive at the same time: catch one each. If one of the two
 gets away, both pay. A player whose life bar is used up is out until the end of the
 song, and no more pairs are launched. If the other one reaches the end, both play the
@@ -92,12 +100,29 @@ next song. The game is over when both are out; the final screen shows both score
 there are extra notes off the beat, always in the half of the field that the tune is
 not in.
 
+**Two colours:** with two players, every third song (level 3, 6, 9 ...) has blocks in two
+colours only, in both modes. Player 1 has an orange paddle and must hit the orange
+blocks, player 2 has a blue one and must hit the blue ones. The other player's paddle
+does nothing to them, and with separate scores only the block's owner pays for a miss. If
+one player is out, all blocks belong to the other. A long last note is white and for both.
+Player 1's blocks play the melody, player 2's the drums: a kick or snare on the beat,
+other drums in between. The backing beat is thin then.
+To try it at once: on the title press F1 twice (level 3), then the 4 key.
+
+**All drums:** on every fifth song (level 5, 10, 15, 20) each block you hit plays a drum
+instead of a note. Every row has its own, from the bottom up: kick, low, middle and high
+tom, snare, clap, rim shot, cowbell, closed hat, open hat, crash. The blocks follow the
+beat: mostly kicks and toms on 1 and 3, snare and claps on 2 and 4, hats in between.
+The backing beat is much softer than your hits. There are no long notes, no chords and no bass, and the song ends on a crash.
+To try it at once: on the title press F1 four times (level 5), then click.
+
 **The computer partner** goes for the next note, and for the other one of a pair, but
 sometimes its mind wanders and it misses. Its score does not count as a high score.
 
 **Energy:** the length of the walls. A miss costs 2 of 16 (3 from level 21 on), a hit gives 1 back.
 The game ends when it runs out, and the final score screen follows; its top line
-shows the high score (red) and the level you reached (blue). Click to go on.
+shows the high score (red) and the level you reached (blue). Click to go on, or press F1
+to hear a song again (see Song codes).
 
 **Levels:** each level is one song. It closes with a short melody and one of four
 endings, never the same twice running: a long note and a rising run, a sudden stop,
@@ -112,12 +137,35 @@ level 20. Energy is full again at the start of each level.
 **Waves:** every four bars the kind of ball changes. `WaveTab` in `game.asm`
 lists the waves of levels 1 to 10; from level 11 they are picked at random.
 
-**Scales:** C major pentatonic, A minor, D dorian, C major, A harmonic minor,
-A blues, then round again.
+**Song codes:** a song comes from six digits: its level (two digits) and four more. The
+same code gives the same scale, groove, chords and tune. A few single notes may differ,
+because the game puts a note on another row when a block is still in the way.
+
+- After each song its code is shown in green for two seconds. Hold F1 to keep it there.
+- On the final score screen press F1: the code of the last song you finished appears.
+  Press F1 again to sit back and listen: the computer plays it. A click ends that.
+- To enter a code: on the title screen hold F1 and click. The digit that blinks follows the
+  paddle, up for more, and a click goes on to the next one. F1 plays the song for you;
+  a click after the last digit starts a game with that song (the 4 key: with two paddles).
+  The levels after it are always the same too, so a code also stands for a whole game.
+
+**Low and high:** the four lowest rows are low notes, from about F2 up, on two rougher
+voices; the others are the melody, up to C6 or G6. **Scales:** ten, in turn: C major pentatonic,
+A minor, D dorian, C major, A harmonic minor, A blues, G major (high), C lydian, D major
+and an eastern A minor. The code decides where the turn starts.
+
+**Grooves:** ten, in turn: pop, funk, shuffle, waltz, breakbeat, bossa, slow 12/8, house,
+reggae and dembow. Shuffle, waltz and 12/8 have 12 steps in a bar instead of 16. Each groove
+also decides on which steps the blocks may land, so the tune is syncopated the same way.
+Every other section of a song changes to a related groove, and every fourth bar ends in a
+fill. `music.py` in `tester/` holds the scales and patterns in a readable form and
+makes the tables in `game.asm`.
+
+**Backing track:** drums and bass share one of the two voices. A drum hides the bass for
+a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
+kit from `sound-test/`.
 
 ## Tester
-`python3 tester/xbank.py` checks that no code calls into the wrong bank.
-
 `tester/tester.py` runs the ROM in a simulator with a computer player. It needs
 Python with `py65`, and `game.sym` next to the ROM (add `-sgame.sym` when building).
 
@@ -134,9 +182,8 @@ with a score each (`P2BAD=1`: player 2 does nothing,
 The high score lasts until the console is switched off.
 
 ## Other files
-- `tester/tester.py` plays the ROM in a 6502 simulator (needs `py65`) with a perfect, human-like or sloppy
-  player, and checks timing and picture. It needs the symbol file: add `-sgame.sym` to the build line.
-  Example, 3000 frames (50 seconds) of level 1: `python3 tester/tester.py game.bin 3000 1 bot`
-- `tester/xbank.py game.asm` lists code that may refer to a label in another bank; some hits are harmless.
-- `sound-test/` is a listening test for a new drum kit.
+- `tester/ui.py` and `tester/uir.py` press buttons at given frames, to test the title, code and score screens
+  and the music test ROM.
+- `tester/xbank.py` lists code that may refer to a label in another bank; some hits are harmless.
+- `sound-test/` is a listening test for the drum kit, with recordings.
 - Earlier versions are in the git history, one commit per version.

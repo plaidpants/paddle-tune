@@ -44,6 +44,9 @@
         include "macro.h"
 
 ; --- Test switch: -DAUTOPLAY=1 makes the paddle play by itself, 2 both -
+        ifnconst RATE           ; -DRATE=1: random songs to rate, see RateIn
+RATE = 0
+        endif
         ifnconst AUTOPLAY
 AUTOPLAY = 0
         endif
@@ -84,6 +87,7 @@ S_CARD    = 3           ; showing the next level's number
 S_OVER    = 4
 S_HOLD    = 5           ; a moment to look at the bonus
 S_FINAL   = 6           ; final score after a lost game
+S_SONG    = 7           ; the code of a song: see it, change it, hear it, play it
 
 BLOCK_Y   = 5           ; first ball line inside a row
 BLOCK_H   = 11
@@ -172,20 +176,20 @@ ColL      = P0X+6       ; not 0: two colours, one for each player
 Drum0     = P0X+8       ; voice 0: place in the drum tables, 0 = no drum
 DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum
 LateR     = P0X+7       ; a long note was caught late: row, bit 6 = by player 2
-ScOfs     = ROWS*7      ; this level's scale: offset in ScaleF and ChordTab,
-ScB       = ScOfs+1     ; in BassF,
-ScF       = ScOfs+2     ; in FinRow,
+ScOfs     = ROWS*7      ; this song's scale: offset in ScaleF, ChordTab, BassF
+SongSd    = ScOfs+1     ; 2 bytes: four digits that the song comes from, see XSeed
 RowMin    = ScOfs+3     ; stop working out rows when the timer is below this
 WaveC     = ScOfs+4     ; composer's wave * 8
-WaveB     = ScOfs+5     ; the same for the backing track
+GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern
 WaveN     = ScOfs+6     ; waves so far in this song
 StartLv   = ScOfs+7     ; level to start at, set with SELECT
 Arp       = ScOfs+8     ; middle row of the chord being played, or NONE
 ArpI      = ScOfs+9
 WideT     = ScOfs+10    ; steps for which the paddle stays wide
-MidQ      = ScOfs+11    ; a chord to launch on the next frame: row, or NONE
+MidQ      = ScOfs+11    ; a chord to launch on the next frame: row, or NONE;
+                        ; with bit 6 a formation
 WaveQ     = ScOfs+12    ; not 0: pick a wave on the next frame
-FormQ     = ScOfs+13    ; a formation to launch on the next frame, or NONE
+Style     = ScOfs+13    ; this song's groove, see bank 6
 EndTyp    = ScOfs+14
 BtnOld    = ScOfs+15    ; button in the last frame
 HiScore   = ScOfs+16    ; 3 bytes, decimal, low byte first
@@ -196,7 +200,11 @@ PadRaw2   = Digs+8
 Pend2     = Digs+9      ; a second note that is due now
 PendRow2  = Digs+10
 Comp      = Digs+11     ; who is a computer: bit 0 player 1, bit 1 player 2;
-                        ; bit 7: the demo that follows the title
+                        ; bit 7: the demo that follows the title; bit 5:
+                        ; NEWCODE, bit 6: LISTEN; bit 4: SOMEDONE
+NEWCODE   = $20         ; a new game: make a new code
+LISTEN    = $40         ; the computer plays a song again, just to listen
+SOMEDONE  = $10         ; at least one song was finished in this game
 Rob1      = Digs+12     ; the line where each computer wants its middle
 HitBy     = Digs+13     ; not 0: the second player hit the last note. Each on
                         ; their own: bit 0 = player 1, bit 1 = player 2
@@ -212,6 +220,8 @@ VStep     = Digs+20     ; bit 0: a note got away, bit 4 and 5: one that player
 ArpM      = Digs+21     ; the notes of a chord that sound: bit 0 = the lowest
 Alive     = Digs+22     ; who is still in
 WallCol2  = Digs+23
+Batch     = HiScore+2     ; music rating: four digits that all 30 songs come
+Batch2    = WallCol2      ; from
 VBusy     = Digs+24     ; frame 3 of the step: the composer needs it
 VFull     = Digs+25     ; how many rows are in use
 Rob2      = Digs+26
@@ -237,7 +247,8 @@ Rand    ds 2            ; main random source
 Rnd     ds 2            ; bar's random source, reloaded so bars can repeat
 SeedA   ds 2
 SeedB   ds 2
-Prog    ds 1            ; chord progression, composer
+Prog    ds 1            ; chord progression, composer; bit 2: the song's
+                        ; second groove
 BProg   ds 1            ; chord progression, backing track
 CStep   ds 1            ; composer: step in bar, bar in section
 CBar    ds 1
@@ -359,6 +370,7 @@ ArcLo{1}
         endm
         mac CHORD_SUB
 ; chord number for progression A, bar X, in Y
+        and #3
         asl
         asl
         sta Temp3
@@ -571,11 +583,12 @@ VbDone  sta HMCLR               ; would cancel the fine positioning
         lda RD+RobE             ; or a computer looks now, see GameDone
         bpl WaitVB
         lda RD+Comp
+        and #3
         beq WaitVB
         lda INTIM
         cmp #40                 ; (ran out)
         bcs WaitVB
-        cmp #18
+        cmp #20
         bcc WaitVB
         ldy #1
         jsr CallDia
@@ -708,6 +721,7 @@ GameDone                        ; time left: start with the next picture
         lda #$FE                ; (or not)
         sta RowAt
         lda INTIM
+        beq WaitOSx             ; (none at all)
         cmp #40                 ; (ran out)
         bcs WaitOS
         cmp #18
@@ -715,6 +729,7 @@ GameDone                        ; time left: start with the next picture
         lda RD+RobE             ; a computer looks for the next note, once a
         bpl NoLook              ; step
         lda RD+Comp
+        and #3
         beq NoLook
         ldy #1
         jsr CallDia
@@ -772,7 +787,7 @@ Empty   sta WR+MOn,x            ; A = 0
         bne RowSome
 RowNext dex
         bmi RowsX
-        lda INTIM               ; time for another one?
+RowTime lda INTIM               ; time for another one?
         cmp RD+RowMin
         bcc RowsX
         cmp #40                 ; (ran out)
@@ -803,14 +818,14 @@ RowKill lda #0
         beq Empty
 RowsX   stx RowAt
         rts
-RowsVB  lda #9                  ; (short of time: what is left keeps the
+RowsVB  lda #11                 ; (short of time: what is left keeps the
         sta WR+RowMin           ; picture of the last frame)
         ldx RowAt
-        bpl RowsLp
+        bpl RowTime
         cpx #$FE
         bne RowsRts
         jsr RowsIni
-        jmp RowsLp
+        jmp RowTime
 RowsIni lda #HIT_X
         sec
         sbc Sub
@@ -1486,9 +1501,9 @@ JudgeOk lda RD+LateR
         bmi JudgeWh
         jsr LateIn
 JudgeWh lda INTIM               ; two hits in one frame may leave no time: then
-        cmp #5                  ; the sound stays as it is until the next frame
+        cmp #8                  ; the sound stays as it is until the next frame
         bcs SndTime
-        cmp #2                  ; hardly any: nothing else either
+        cmp #3                  ; hardly any: nothing else either
         bcs SndSkip
 SndNone jmp GameX
 SndTime cmp #60
@@ -1496,6 +1511,9 @@ SndTime cmp #60
         jsr Sound
 SndSkip
         jsr Fliers
+        lda INTIM               ; (nothing left)
+        cmp #2
+        bcc GameX
         lda BBar                ; the frame that starts a song is full
         bpl GameRob
         lda BStep
@@ -1540,8 +1558,10 @@ GameNo2
         cmp #S_PLAY
         beq GameX
 GameCol lda INTIM               ; no time: the colours can wait a frame
-        cmp #5
+        cmp #6
         bcc GameX
+        cmp #60
+        bcs GameX
         ldy #4
         jsr CallDg1
 GameX   jmp $FFDC
@@ -1556,6 +1576,12 @@ ReadInput
         jsr NewGame
 NoReset lda SWCHA               ; bit 7 low = first paddle's button,
         and #$C0                ; bit 6 low = the second one's
+        if RATE
+        sta Temp3
+        lda SWCHB               ; and bit 1 low = SELECT
+        and #2
+        ora Temp3
+        endif
         tax
         eor RD+BtnOld           ; was it up before, and down now?
         and RD+BtnOld
@@ -1564,13 +1590,18 @@ NoReset lda SWCHA               ; bit 7 low = first paddle's button,
         sta WR+BtnOld
         lda Playing
         beq InTitle
-        lda RD+Comp
+        if RATE = 0
+        cmp #S_SONG
+        beq InSong
+        cmp #S_FINAL            ; final score: a press after 2 seconds, or
+        beq InFinal             ; SELECT
+        endif
+        if RATE = 0
+        bit RD+Comp
         bmi InDem
+        bvs InListn
         lda Temp3
         beq ReadPadJ
-        lda Playing
-        cmp #S_FINAL            ; final score: a press after 2 seconds
-        beq InFinal
         lda RD+Two              ; the second button during a game for two: the
         beq ReadPadJ            ; computer gives way, or takes over again
         bit Temp3
@@ -1586,21 +1617,63 @@ InDem   lda Playing             ; the demo: one song, or until a button
         beq ReadPadJ
 InDemX  jsr NewGame
         jmp ReadPad
-InFinal
+InSong  ldy #2                  ; bank 6 has the song's code
+        jsr CallM
+        tax
+        beq ReadPadJ
+        bmi InGo1
+        dex                     ; the digit has changed: its row's note
+        jsr PlayNote
+        jmp ReadPad
+InGo1   jmp StartSong
+InListn lda Temp3               ; listening to a song: a press ends it
+        beq ReadPadJ
+InShow  jsr ClearRows
+        ldy #3
+        bne InShow1             ; always
+InCode  ldy #4
+InShow1 jsr CallM
+        jmp ReadPad
+InFinal lda SWCHB
+        and #2
+        beq InShow
+        lda Temp3
+        beq ReadPadJ
         lda Timer
         cmp #225
         bcs ReadPadJ
         jsr NewGame
 ReadPadJ jmp ReadPad
+        else
+        ldy #2                  ; bank 6 knows what to do
+        jsr CallM
+        tax
+        beq ReadPadJ
+        bmi InRate
+        jmp StartSong
+InRate  ldy #13             ; all rated: show it
+        jsr CallX
+ReadPadJ jmp ReadPad
+        endif
 InTitle ldy #12                 ; bank 4 looks at the switches
         jsr CallX
         beq ReadPad
+        if RATE = 0
+        bmi InCode
+        else
+        lda #S_FINAL            ; a moment for bank 6 to make the songs
+        sta Playing
+        lda #30
+        sta SpT
+        jmp ReadPad
+        endif
         jmp StartSong           ; enough work for this frame
 ; The paddle's height: less on later levels, 4 more for each step of the
 ; multiplier, and enough for all three notes while chords are about.
 ReadPad ldy Phase               ; two players, each on their own: no time in
-        dey                     ; the frame with the hits
-        bne ReadPd1
+        dey                     ; the frames with the hits and the composer
+        dey
+        bpl ReadPd1
         lda RD+Two
         bpl ReadPd1
         ldx PadH2
@@ -1760,7 +1833,9 @@ NewGame ldy #11                 ; these three are in bank 4
         jmp CallX
 SpInit  ldy #1
         jmp CallX
-StartSong ldy #2
+StartSong ldy #1                ; bank 6: which song is it?
+        jsr CallM
+        ldy #2
         jmp CallX
 
 ; ======================================================================
@@ -1804,7 +1879,6 @@ ClkNew  ldx RD+Two
 ClkVs2  cmp #3
         bne ClkVs3
         lda RD+MidQ             ; is there anything to launch late?
-        and RD+FormQ
         eor #NONE
         ora RD+WaveQ
         sta WR+VBusy
@@ -1835,8 +1909,6 @@ ClkWave lda RD+WaveQ            ; a new song: the first wave
         jsr CallCmp
         pla
         sta Phase
-        lda RD+WaveC
-        sta WR+WaveB
 ClkSub  ldx Tempo
         lda SubRow-7,x
         clc
@@ -1854,13 +1926,25 @@ ClkSub  ldx Tempo
 Between lda Playing
         cmp #S_FINAL
         bne BtSong
+        if RATE
+        lda Timer               ; (rating: the results stay)
+        beq RtStay
+        dec Timer
+RtStay  rts
+        endif
         lda Frame               ; the final score stays for 17 seconds
         and #3
         bne BtX
         dec Timer
         bne BtX
         jmp NewGame             ; back to the title; the score stays
-BtSong  lda Timer
+BtSong  lda Playing             ; the code of the song you just finished stays
+        cmp #S_CARD             ; as long as you hold SELECT
+        bne BtSong1
+        lda SWCHB
+        and #2
+        beq BtX
+BtSong1 lda Timer
         beq BtNow
         dec Timer
 BtX     rts
@@ -1924,11 +2008,21 @@ AddAll2 lda RD+Alive
         bne AddScoX
 AddAllX rts
 
-ToCard  jsr ClearRows
+ToCard  bit RD+Comp             ; only listening: back to its code
+        bvc *+5
+        if RATE
+        jmp StartSong           ; (rating: play it again)
+        else
+        jmp InShow
+        endif
+        jsr ClearRows
         inc SongNo
+        lda RD+Comp
+        ora #SOMEDONE
+        sta WR+Comp
         lda #S_CARD
         sta Playing
-        lda #110
+        lda #CODETIME+90
         sta Timer
         rts
 
@@ -1946,7 +2040,9 @@ EndSong jsr ClearRows           ; the last note has rung out
 ; add A (decimal) to the score
 AddScore
         ldx #0
-AddScoX sed                     ; X = 0: player 1, 3: player 2. Keeps Y
+AddScoX bit RD+Comp             ; X = 0: player 1, 3: player 2. Keeps Y
+        bvs AddScoR             ; (listening: no points)
+        sed
         clc
         adc Score,x
         sta Score,x
@@ -1957,7 +2053,7 @@ AddScoX sed                     ; X = 0: player 1, 3: player 2. Keeps Y
         adc #0
         sta Score+2,x
         cld
-        rts
+AddScoR rts
 
 ; --- every ball is one step closer; is one due now? -------------------
 Advance lda RD+WideT
@@ -2171,7 +2267,12 @@ PlayNote lda #NONE
         sta WR+Arp
         lda RD+DrumL
         bne PlayDrm
-        jsr SetNote
+        lda RD+ColL             ; two colours: player 2's blocks are drums
+        beq PlayMel
+        lda Kind,x
+        and #OWN2
+        bne PlayTwo
+PlayMel jsr SetNote
         lda #12*4+3
         sta Vol0
         lda #2
@@ -2181,6 +2282,23 @@ PlayCol lda RD+ColR,x
         lda #6
         sta FlashH
         rts
+PlayTwo ldy RD+Style            ; on the beat it is a kick or a snare, else the
+        lda BarTab1,y           ; drum of its row. On voice 1, so that the
+        cmp #13                 ; melody goes on
+        ldy BStep
+        tya
+        bcs *+5
+        lda ThreeTo,y
+        and #7
+        beq PlayTwK
+        ldy #cSnare-DrCV
+        cmp #4
+        beq PlayTwS
+        ldy DrumAt,x
+        bne PlayTwS
+PlayTwK ldy #cKick-DrCV
+PlayTwS sty Drum1
+        jmp PlayCol
 PlayDrm ldy DrumAt,x            ; every row has its drum
         lda BBar
         cmp #9
@@ -2201,9 +2319,11 @@ SetNote txa                     ; pitch of row X in this level's scale
         lda ScaleF,y            ; the chip ignores the high bits
         sta AUDF0
         asl
-        lda #12
-        bcc SetVoic
-        lda #4
+        rol
+        rol
+        and #3
+        tay
+        lda VoiTab,y
 SetVoic sta AUDC0
         rts
 
@@ -2540,6 +2660,8 @@ MisBar  cmp #K_BAR
 MisRow
 MisCnt  lda #0
         sta Pend
+        bit RD+Comp             ; (listening: it does not matter)
+        bvs MisCntX
         ldx RD+Two              ; each on their own: VSettle does the rest
         bmi MisCntX
         sta Streak
@@ -2590,8 +2712,14 @@ StartArc ldy #9
 ; ======================================================================
 Backing inc BStep
         lda BStep
-        cmp #16
-        bcc BkBar
+        ldx BBar                ; the count-in and the closing bars have 16
+        cpx #8                  ; steps, the others what the groove wants
+        lda #16
+        bcs BkLen
+        ldx RD+Style
+        lda BarTab1,x
+BkLen   cmp BStep
+        bne BkBar
         lda #0
         sta BStep
         inc BBar
@@ -2602,8 +2730,6 @@ Backing inc BStep
         sta BBar
         and #3
         bne BkBar
-        lda RD+WaveC            ; a wave's own beat starts with its balls
-        sta WR+WaveB
         lda BBar
         bne BkBar
         lda Prog
@@ -2677,7 +2803,7 @@ BkLong  cmp #7
         sbc #8-1                ; step 8 to 13
 BkRun   sta Temp                ; note 0 to 5 of the chord
         clc
-        adc RD+ScF
+        adc RD+ScOfs
         tax
         lda FinRow,x
         tax
@@ -2710,39 +2836,14 @@ BkLow1  sta Drum1
         lda #10*4+3
         sta Vol1
         rts
-BkSong  lda RD+WaveB
-        cmp #W_MARCH*8
-        bne BkMult
-        lda #3                  ; marching bass
-        bne BkRow
-BkMult  ldx Mult                ; the better you play, the fuller it sounds
-        lda RD+Two
-        bpl BkMult1
-        cpx Mult+1
-        bcs BkMult1
-        ldx Mult+1
-BkMult1
-        cpx #2                  ; the last beat of a section: a roll
-        bcc BkRow1
-        lda BBar
-        cmp #7
-        bne BkRow1
-        lda BStep
-        cmp #12
-        bcc BkRow1
-        tax
-        lda OutBeat,x
-        bne BkCode
-BkRow1  lda BeatRow-1,x
-BkRow
-        asl
-        asl
-        asl
-        asl
-        ora BStep
-        ora RD+DrumL            ; the drum level has its own
-        tax
-        lda Beats,x
+BkSong  ldy #0                  ; bank 6 has the grooves
+        jsr CallM
+        lda Temp
+        beq BkSong1
+        sta Drum1
+BkSong1 lda Temp2
+        bne BkNote1
+        rts
 BkCode  tay                     ; bit 7: a bass note, the rest: a drum
         and #$7F
         beq BkNoDr
@@ -2750,20 +2851,15 @@ BkCode  tay                     ; bit 7: a bass note, the rest: a drum
 BkNoDr  tya
         bmi BkBass
 BkX     rts
-BkBass  ldy #3                  ; the first closing bar is G
-        ldx BBar
-        cpx #8
-        beq BkNote
-        lda BProg
-        jsr Chord1
+BkBass  ldy #3                  ; the first closing bar leads back
 BkNote  lda RD+DrumL
         bne BkX
         tya
         clc
-        adc RD+ScB
+        adc RD+ScOfs
         tay
         lda BassF,y
-        sta Bass
+BkNote1 sta Bass
         lda #6*4+3
         sta Vol1
         lda Drum1               ; under a drum it stays silent until that ends
@@ -2771,9 +2867,11 @@ BkNote  lda RD+DrumL
 SetBass lda Bass
         sta AUDF1
         asl
-        lda #1
-        bcc BkVoice
-        lda #6
+        rol
+        rol
+        and #3
+        tay
+        lda VoiTab,y
 BkVoice sta AUDC1
         rts
 
@@ -2860,7 +2958,6 @@ SndBass lda Vol1
         dec Vol1
 SndX    rts
 
-Chord1  CHORD_SUB 1
 
 ; ======================================================================
 ; Balls that bounce away. The hardware ball shows them, one after another.
@@ -2942,25 +3039,34 @@ Notes   .byte 0, 1,2,3,4,    1,  0, 0,  0,  1,   1,   1,    0,    1, $80,    1 ;
 ArpBit1 .byte 1,2,4,8,16,32,64
 DecTab  .byte 0, 2,6,6,6,    0,  2, 2,  0,  2,   2,   2,    0,    2,   2,    2 ; fading
 
-; The scales: the pitch of each row. Voice 12 is 5240/(F+1) Hz; with bit 7
-; set, voice 4 is 15720/(F+1) Hz. All are notes that the chip can play
-; close to in tune; that is why some steps are left out. Rows 1 and 5 are
-; the key note.
-V4      = $80
-SCALES  = 6
+; The scales: the pitch of each row, low notes at the bottom and high ones at
+; the top. Bits 6 and 7 are the voice (VoiTab): voice 12 is 5240/(F+1) Hz, voice
+; 1 2096/(F+1) Hz, 4 15720/(F+1) Hz and 6 1014/(F+1) Hz. All are notes that the
+; chip can play close to in tune; that is why some steps are left out. Rows 1
+; and 5 are the key note, except where that is out of tune.
+SCALES  = 10
 ScaleF
-; C major, 5 notes: A3 C4 D4 E4 A4  C5 D5 E5 G5 A5 C6
-        .byte 23,19,17,15,11,V4|29,V4|26,V4|23,V4|19,V4|17,V4|14
-; A minor:  G3 A3 C4 E4 F4 A4  B4 C5 E5 G5 A5
-        .byte 26,23,19,15,14,11,V4|31,V4|29,V4|23,V4|19,V4|17
-; D dorian: C4 D4 F4 A4  C5 D5 E5 G5 A5 B5 C6
-        .byte 19,17,14,11,V4|29,V4|26,V4|23,V4|19,V4|17,V4|15,V4|14
-; C major, all notes: A3 C4 D4 E4 F4  C5 D5 E5 G5 B5 C6
-        .byte 23,19,17,15,14,V4|29,V4|26,V4|23,V4|19,V4|15,V4|14
-; A harmonic minor: E3 A3 C4 E4 F4 A4  B4 C5 E5 G#5 A5
-        .byte 31,23,19,15,14,11,V4|31,V4|29,V4|23,V4|18,V4|17
-; A blues:  G3 A3 C4 Eb4 E4 A4  C5 D5 E5 G5 A5
-        .byte 26,23,19,16,15,11,V4|29,V4|26,V4|23,V4|19,V4|17
+; C major, 5 notes: A2 C3 E3 G3 A4 C5 D5 E5 G5 A5 C6
+        .byte $52,$4F,$1F,$1A,$0B,$9D,$9A,$97,$93,$91,$8E
+; A minor: F2 A2 C3 E3 E4 A4 B4 C5 E5 G5 A5
+        .byte $57,$52,$4F,$1F,$0F,$0B,$9F,$9D,$97,$93,$91
+; D dorian: A2 D3 G3 A3 C5 D5 E5 G5 A5 B5 C6
+        .byte $52,$C6,$1A,$17,$9D,$9A,$97,$93,$91,$8F,$8E
+; C major with B: B2 C3 E3 G3 B4 C5 D5 E5 G5 B5 C6
+        .byte $50,$4F,$1F,$1A,$9F,$9D,$9A,$97,$93,$8F,$8E
+; A harmonic minor: F2 A2 C3 E3 E4 A4 B4 C5 E5 G#5 A5
+        .byte $57,$52,$4F,$1F,$0F,$0B,$9F,$9D,$97,$92,$91
+; A blues: F2 A2 C3 E3 G3 A4 C5 D5 Eb5 E5 G5
+        .byte $57,$52,$4F,$1F,$1A,$0B,$9D,$9A,$98,$97,$93
+; G major, up high: D3 G3 B3 D4 E5 G5 A5 B5 C6 E6 G6
+        .byte $C6,$1A,$14,$11,$97,$93,$91,$8F,$8E,$8B,$89
+; C lydian: A2 C3 E3 G3 B4 C5 D5 E5 F#5 G5 B5
+        .byte $52,$4F,$1F,$1A,$9F,$9D,$9A,$97,$94,$93,$8F
+; D major: A2 D3 A3 D4 C#5 D5 E5 F#5 A5 B5 E6
+        .byte $52,$C6,$17,$11,$9B,$9A,$97,$94,$91,$8F,$8B
+; A minor, eastern: F2 A2 C3 E3 E4 A4 B4 C5 Eb5 E5 G#5
+        .byte $57,$52,$4F,$1F,$0F,$0B,$9F,$9D,$98,$97,$92
+VoiTab  .byte 12,1,4,6
 RowCol  ROW_COLOURS
 ; The drums. DrCV: waveform and volume for each frame, 0 = end; DrF: pitch.
 ; The backing track can use those in the first 127 places
@@ -3000,16 +3106,22 @@ DrumAt  .byte cKick-DrCV,cTomL-DrCV,cTomM-DrCV,cTomH-DrCV,cSnare-DrCV,cClap-DrCV
 
 RowY    ROW_LINES
 
-; Chords 0 to 3 of each scale; 0 is the home chord, 2 and 3 lead back to
-; it. First the bass notes, and one for the end. Bit 7: voice 6, not 1.
-BassF   .byte 15,18,23,16,31            ; C  Am F  G/B
-        .byte 18,15,23,16,18            ; Am C  F  Em/B
-        .byte $86,18,16,15,$8D          ; Dm Am G/B C
-        .byte 15,18,23,16,31            ; C  Am F  G/B
-        .byte 18,$86,23,16,18           ; Am Dm F  E/B
-        .byte 18,$86,15,16,18           ; Am Dm C  Em/B
-; Backing track, thin to full, and a march. Bit 7: a bass note; the rest is
-; a drum. Then the same for the drum level, which has no bass
+; For each scale: the bass notes of chords 0 to 3 (0 is the home chord, 2 and 3
+; lead back to it) and one for the end, as in ScaleF; and rows of the home chord
+; that run up at the end
+BassF
+        .byte $4F,$52,$57,$50,$4F, 2,3,5,7,8,10 ; C major, 5 notes
+        .byte $52,$4F,$57,$50,$52, 3,4,5,7,8,10 ; A minor
+        .byte $C6,$52,$50,$4F,$C6, 0,1,3,5,8,5 ; D dorian
+        .byte $4F,$52,$57,$50,$4F, 2,3,5,7,8,10 ; C major with B
+        .byte $52,$C6,$57,$50,$52, 3,4,5,7,8,10 ; A harmonic minor
+        .byte $52,$C6,$57,$50,$52, 4,5,6,9,10,5 ; A blues
+        .byte $1A,$1F,$4F,$C6,$1A, 1,2,3,5,7,10 ; G major, up high
+        .byte $4F,$52,$C6,$50,$4F, 2,3,5,7,9,5 ; C lydian
+        .byte $C6,$50,$1A,$52,$C6, 2,3,5,7,8,5 ; D major
+        .byte $52,$4F,$57,$50,$52, 3,4,5,7,9,5 ; A minor, eastern
+        .byte 0,0,0,0,0, 1,3,5,7,8,10 ; drums
+FinRow  = BassF+5
 KICK2   = cKick2-DrCV
 SNAR2   = cSnar2-DrCV
 SNARE   = cSnare-DrCV
@@ -3018,35 +3130,12 @@ CLAP    = cClap-DrCV
 TOMH    = cTomH-DrCV
 TOMM    = cTomM-DrCV
 TOML    = cTomL-DrCV
-Beats   .byte KICK2|$80,0,0,0,$80,0,$80,0
-        .byte KICK2|$80,0,$80,0,$80,0,0,0
-        .byte KICK2|$80,0,$80,0,SNAR2,0,$80,0
-        .byte KICK2|$80,0,$80,$80,SNAR2,0,$80,0
-        .byte KICK2|$80,HAT,HAT|$80,HAT,SNAR2,HAT,HAT|$80,HAT|$80
-        .byte KICK2|$80,HAT,HAT|$80,KICK2,SNAR2|$80,HAT,HAT,SNAR2
-        .byte $80,0,HAT,0,$80,0,HAT,0
-        .byte $80,0,HAT,0,$80,0,HAT,HAT
-        .byte KICK2,0,HAT,0,SNAR2,0,HAT,0
-        .byte KICK2,0,HAT,0,SNAR2,0,HAT,0
-        .byte KICK2,0,HAT,HAT,SNAR2,0,HAT,KICK2
-        .byte 0,HAT,KICK2,0,SNAR2,0,HAT,HAT
-        .byte KICK2,HAT,HAT,KICK2,SNAR2,HAT,HAT,0
-        .byte HAT,HAT,KICK2,KICK2,SNAR2,HAT,CLAP,HAT
-        .byte KICK2,0,TOML,TOML,TOMM,0,TOML,0
-        .byte KICK2,0,TOML,TOML,TOMM,0,SNAR2,SNAR2
-BeatRow .byte 0,1,1,2
-
-
+ThreeTo .byte 0,1,2,4,5,6,8,9,10,12,13,14       ; steps of 12 to steps of 16
+BarTab1 .byte 16,16,12,12,16,16,12,16,16,16 ; as BarTab
 RitTab  .byte 0,$FF,1,0         ; for each ending: slow down when these are 0
 EndLen  .byte 15,8,15,13        ; steps in the last bar
 OutBeat .byte KICK2|$80,0,$80,0,SNAR2,0,$80,0
         .byte KICK2|$80,0,$80,0,SNARE,TOMH,TOMM,TOML
-FinRow  .byte 1,3,5,7,8,10              ; the home chord runs up
-        .byte 1,3,5,7,8,10
-        .byte 1,2,3,5,8,5               ; no high D that is in tune
-        .byte 1,3,5,7,8,10
-        .byte 1,3,5,7,8,10
-        .byte 1,2,4,5,8,10
         echo "Bank 1 left:", STUBS-*
         BANK_ENDS $2000
 
@@ -3297,7 +3386,105 @@ SpEnd   lda INTIM
 ; Final score: draws SCORE and the six digits under it, a row a frame and
 ; 8 frames each. Every one has a note.
 FinEnd  rts
-Final   lda SpT                 ; 0 to 4 letters, 5 to 10 digits. Each on
+Final
+        if RATE
+        lda SpT                 ; a bar for each piece, 1 to 3 blocks high
+        cmp #30
+        bcc *+3
+        rts
+        jsr RtRead
+        beq RtFin3
+        sta Temp                ; so high
+        lda SpT
+        ldx #-4
+        sec
+RtFin1  inx                     ; 10 in a row, 4 lines for each row
+        inx
+        inx
+        inx
+        sbc #10
+        bcs RtFin1
+        adc #10
+        asl
+        asl
+        sta Temp3               ; its first column
+        inx
+        inx                     ; its lowest line
+        stx Temp2
+RtFin2  ldy Temp3
+        jsr RtPix
+        iny
+        jsr RtPix
+        iny
+        jsr RtPix
+        dec Temp2
+        dec Temp
+        bne RtFin2
+RtFin3  inc SpT
+        rts
+RtDigP
+        ldx #5
+        lda #11
+RtDig   sta WR+Digs,x
+        dex
+        bpl RtDig
+        ldy Playing
+        beq RtDigX
+        cpy #S_FINAL
+        beq RtDigB
+        lda BBar                ; while it counts you in, the number of the
+        bmi RtDigN              ; song, 1 to 30, and then its code
+        jmp DigCode
+RtDigN  lda RD+StartLv
+        clc
+        adc #1
+        ldx #-1
+        sec
+RtDig2  inx
+        sbc #10
+        bcs RtDig2
+        adc #10
+        sta WR+Digs+3
+        txa
+        sta WR+Digs+2
+RtDigX  rts
+RtDigB  lda RD+Batch            ; with the results: which batch it is
+        ldx #1
+        jsr Digit2
+        lda RD+Batch2
+        ldx #3
+        jmp Digit2
+RtCol   .byte $06,$44,$1A,$C8   ; no, fair, good: red, yellow, green
+RtPix   lda FinByte,y
+        clc
+        adc Temp2
+        tax
+        lda RD,x
+        ora FinMask,y
+        sta WR,x
+        rts
+RtRead  pha                     ; the rating of piece A
+        lsr
+        lsr
+        tax
+        lda Score,x
+        cpx #6
+        bcc *+5
+        lda RD+HiScore-6,x
+        sta Temp
+        pla
+        and #3
+        tay
+        beq RtRead2
+RtRead1 lsr Temp
+        lsr Temp
+        dey
+        bne RtRead1
+RtRead2 lda Temp
+        and #3                  ; (0: not yet)
+        rts
+        else
+        lda SpT                 ; 0 to 4 letters, 5 to 10 digits. Each on
         cmp #11                 ; their own: twice six digits
         bcc FinOn
         bne FinEnd
@@ -3429,6 +3616,7 @@ FinNext inc SpRow
         sta SpRow
         inc SpT
 FinRowX rts
+        endif
 
         align 16
 SpSetX  clc                     ; as SetX in bank 0; X = 1 player 1, 4 ball
@@ -3587,6 +3775,15 @@ Colors  lda #0
         ldx #COL_PAD
         ldy Mult
         lda WallTab-1,y
+        if RATE
+        ldy Playing
+        beq RtCol1
+        cpy #S_FINAL
+        beq RtCol1
+        ldy RD+PadTop2
+        lda RtCol,y
+RtCol1
+        endif
         sta WallCol
         lda FlashH
         beq NoFlH
@@ -3641,7 +3838,21 @@ ColScr
         bpl ScCol
         lda #$4C
         bne ScCol
-ScFinal cpy #S_FINAL            ; high score in red, level in blue
+ScGreen lda #$CA
+        bne ScCol
+ScFinal
+        if RATE
+        cpy #S_FINAL
+        beq ScGreen
+        ldy RD+PadTop2          ; in the colour of the rating
+        lda RtCol,y
+        bne ScCol
+        endif
+        cpy #S_SONG             ; a song's code in green
+        beq ScGreen
+        bit RD+Comp
+        bvs ScGreen
+        cpy #S_FINAL            ; high score in red, level in blue
         bne ScCard
         ldy Frame
         bmi ScBlue
@@ -3649,6 +3860,9 @@ ScFinal cpy #S_FINAL            ; high score in red, level in blue
         bne ScCol
 ScCard  cpy #S_CARD
         bne ScCol
+        lda Timer
+        cmp #90
+        bcs ScGreen
 ScBlue  lda #$9C
 ScCol   sta WR+ScoreCol
         rts
@@ -3679,7 +3893,11 @@ ColVs3  stx COLUP0
         beq ColVs4
         lda #COL_ONE^COL_PAD
 ColVs4  eor #COL_PAD
+        if RATE
+        jmp ColScr
+        else
         bne ColScr
+        endif
 WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
 
 ; Y = 5: the end of a step for two players, each on their own
@@ -3749,11 +3967,58 @@ VPayOu3
 VPayOk  sta Meter,x
         rts
 
+CODETIME = 110                  ; frames for the code on the card between songs
+; --- the code of a song: its level and four digits
+DigCode lda SongNo
+        clc
+        adc #1
+DigCod1 ldx #-1
+        sec
+DigCod2 inx
+        sbc #10
+        bcs DigCod2
+        adc #10
+        sta WR+Digs+1
+        txa
+        sta WR+Digs
+        lda RD+SongSd
+        ldx #2
+        jsr Digit2
+        lda RD+SongSd+1
+        ldx #4
+        jsr Digit2
+        lda Playing
+        cmp #S_SONG
+        bne DigCodX
+        lda Frame               ; the one you can change blinks
+        and #$18
+        bne DigCodX
+        ldx CStep
+        cpx #6
+        bcs DigCodX
+        lda #11
+        sta WR+Digs,x
+DigCodX rts
+
 DigPick
+        if RATE
+        jmp RtDigP
+        endif
         ldy Playing
         beq DigTit
+        cpy #S_SONG
+        beq DigCode
+        bit RD+Comp             ; listening: which song is it?
+        bvs DigCode
         cpy #S_CARD
-        beq DigCard
+        bne DigPic1
+        lda Timer               ; first the code of the song that is over
+        cmp #90
+        bcc DigCard
+        clc
+        lda SongNo
+        bcc DigCod1             ; always
+DigPic1
         cpy #S_FINAL
         bne DigSc
         lda Frame               ; final score: high score, then level
@@ -3926,7 +4191,12 @@ Extra   lda Sects
         lda CBar                ; not when the song is about to close
         cmp #7
         bcs ExtraY
-ExtraOn lda RD+WaveC
+ExtraOn lda RD+Two              ; a second note is due in this frame: no time
+        bpl ExtraO2
+        lda RD+PendRow2
+        bmi ExtraO2
+        rts
+ExtraO2 lda RD+WaveC
         cmp #W_CHORD*8
         beq ExtraY
         ldx Level
@@ -4040,7 +4310,7 @@ OwnBoth tay
 OwnSet  sta WR+ColR,x
 OwnX    rts
 RandAny lda Rand                ; good enough, and quick
-        eor Frame
+        eor Rnd
         eor SeedB
         rts
 Compose lda Sects
@@ -4168,8 +4438,25 @@ BarA    lda SeedA,x             ; the same seed gives the same rhythm and
 CmpGo   dec Wait
         beq CmpNow
         jmp CmpEnd
-CmpNow
-        lda Event2
+CmpNow  ldx RD+Style            ; may anything be due on this step?
+        lda Prog
+        and #4
+        beq CmpNow1
+        lda Partner,x
+        tax
+CmpNow1 lda CStep
+        and #7
+        tay
+        lda CStep
+        cmp #8
+        lda MaskLo,x
+        bcc CmpNow2
+        lda MaskHi,x
+CmpNow2 and MaskBit,y
+        bne CmpNow3
+        inc Wait                ; the next one, then
+        jmp CmpEnd
+CmpNow3 lda Event2
         ldx #0
         stx Event2
         cmp #0
@@ -4263,7 +4550,8 @@ EvLaunch
 EvNoCho cmp #K_FORM
         bne EvNoFrm
         txa
-        sta WR+FormQ
+        ora #$40
+        sta WR+MidQ
         jmp EvDone
 EvNoFrm ldy Wait
         cmp #K_SPLIT
@@ -4359,9 +4647,13 @@ EvDone  ldx Temp4
 EvTight sta Tight
 
 CmpEnd  inc CStep
-        lda CStep
-        cmp #16
-        bcc CmpX
+        lda #16                 ; the closing bars have 16 steps
+        ldx Sects
+        bmi CmpLen
+        ldx RD+Style
+        lda BarTab,x
+CmpLen  cmp CStep
+        bne CmpX
         lda #0
         sta CStep
         inc CBar
@@ -4382,7 +4674,7 @@ Late    lda RD+WaveQ
         bne LateWav
         jsr RandMain            ; new section every 8 bars: two new bars, A
         sta SeedA               ; and B, and a new chord progression
-        eor Frame
+        eor SongNo
         sta SeedB+1
         jsr RandMain
         sta SeedA+1
@@ -4390,6 +4682,12 @@ Late    lda RD+WaveQ
         sta SeedB
         eor Rand
         and #3
+        sta Prog
+        lda Sects               ; the groove changes with every section
+        and #1
+        asl
+        asl
+        ora Prog
         sta Prog
         lda SeedA
         ora #1
@@ -4406,10 +4704,13 @@ LateWav jsr NewWave
         sta Wait
         lda #8+LEAD+4
         sta WR+WideT
-LateMid ldx RD+FormQ
-        bpl LateFrm
-        ldx RD+MidQ
+LateMid ldx RD+MidQ
         bmi LateX
+        txa
+        and #15
+        tax
+        cmp RD+MidQ
+        bne LateFrm
         jsr FindMid
 LateOne sta Kind,x
         lda #LEAD
@@ -4423,7 +4724,7 @@ LateX   rts
 ;     note. Without any, it is a single block. ------------------------
 LateFrm stx Temp
         lda #NONE
-        sta WR+FormQ
+        sta WR+MidQ
         lda Rnd
         and #7
         asl
@@ -4760,13 +5061,26 @@ FarNo   iny
 ; suit the beat, the back beat, and what is between them
 Chord3  bit RD+DrumL
         bvc Chord3a
+        ldy RD+Style
+        lda BarTab,y
+        cmp #13
         lda CStep
+        bcc Chord3b
         and #7
         tay
         lda DrumGrp,y
         tay
         rts
+Chord3b cmp #6                  ; 12 or 16 steps
+        bcc Chord3c
+        sbc #6
+        bcs Chord3b
+Chord3c tay
+        lda DrumG3,y
+        tay
+        rts
 DrumGrp .byte 0,3,2,3,1,3,2,3
+DrumG3  .byte 0,3,2,1,3,2       ; three steps to a beat
 Chord3a CHORD_SUB 3
 
 ; --- pick the next wave: from the level's list, or on the last level
@@ -4843,13 +5157,26 @@ ArcTo3  ARC_TO
 SetTab  .byte 1,2,0,2
 ChordBit .byte 1,2,4,8
 ; Which chords each row belongs to: 1, 2, 4, 8 for chord 0, 1, 2, 3
-ChordTab .byte 6,7,8,3,6,7,8,3,9,6,7
-        .byte 10,5,7,11,4,5,8,7,11,10,5
-        .byte 10,5,1,3,10,5,10,12,3,4,10
-        .byte 6,7,8,3,4,7,8,3,9,8,7
-        .byte 9,7,5,9,6,7,8,5,9,8,7
-        .byte 13,3,7,0,13,3,7,2,13,13,3
+ChordTab
+        .byte 6,7,3,9,6,7,8,3,9,6,7
+        .byte 4,5,7,11,11,5,8,7,11,10,5
+        .byte 3,5,12,3,10,5,10,12,3,4,10
+        .byte 8,7,3,9,8,7,8,3,9,8,7
+        .byte 6,7,5,9,9,7,8,5,9,8,7
+        .byte 6,7,7,9,9,7,7,2,4,9,9
+        .byte 9,7,3,9,6,7,8,3,12,6,7
+        .byte 6,3,3,9,8,3,12,3,4,9,8
+        .byte 9,7,9,7,8,7,8,3,9,6,8
+        .byte 4,5,7,11,11,5,8,7,4,11,10
         .byte 1,9,5,10,10,2,12,5,12,6,1      ; the drums, see Chord3
+
+; The groove decides on which steps of a bar a block may be due, and how long
+; the bar is. The tables are in the order of those in bank 6
+MaskLo  .byte $FF,$49,$6D,$55,$C5,$49,$69,$55,$44,$49
+MaskHi  .byte $FF,$49,$0B,$05,$94,$24,$0A,$55,$44,$49
+MaskBit .byte 1,2,4,8,16,32,64,128
+BarTab  .byte 16,16,12,12,16,16,12,16,16,16
+Partner .byte 7,4,6,3,1,0,2,0,7,5
 
 ; Rhythm cells of 4 steps, or 8 and 12. Each event is (steps << 4) | kind.
 ; A long note is followed by a rest, so that you have time to move on.
@@ -5956,10 +6283,24 @@ ArcH
 XTitle
         lda SpL                 ; title: start from the top?
         bpl SplGo
+        if RATE = 0
         cmp #NONE
         bne InDemo              ; nobody there: show how it is played
+        endif
         jsr XInit
 SplGo
+        if RATE
+        lda Temp3
+        and #$C0
+        beq TitNo
+        lda #$80                ; XSeed makes a new batch
+        sta WR+StartLv
+        lda #0
+        sta WR+Two
+        lda #1|LISTEN
+        sta WR+Comp
+        bne InGo
+        endif
         lda SWCHB               ; SELECT picks the level to start at
         and #2
         bne NoSel
@@ -5993,7 +6334,13 @@ NoSel
         sta WR+Two
         jmp InGo
         endif
-        lda Temp3               ; the button that was pressed tells the number
+        lda Temp3               ; with SELECT held down: enter a song's code
+        beq TitNo
+        lda SWCHB
+        and #2
+        bne TitGame
+        jmp XEnter
+TitGame lda Temp3               ; the button that was pressed tells the number
         beq TitNo            ; of players
         and #$40
         beq InOne
@@ -6019,7 +6366,13 @@ InOne   sta WR+Two
         rol
         rol
         sta WR+Comp
-InGo    lda Frame               ; the moment you press picks the songs
+InGo
+        if RATE = 0
+        lda RD+Comp             ; XSeed makes a new code
+        ora #NEWCODE
+        sta WR+Comp
+        endif
+        lda Frame               ; the moment you press picks the songs
         eor PadRaw
         eor Rand+1
         sta Rand+1
@@ -6053,7 +6406,8 @@ XSplit  lda Dist,x              ; hit a step late: -1
         sta OutX
         sty Temp5               ; bit 7: three parts
         stx Temp
-        lda Frame               ; up or down first?
+        lda SeedA               ; up or down first?
+        eor BStep
         lsr
         lda #1
         bcc SplDir
@@ -6161,6 +6515,10 @@ HiCheck lda RD+HiScore
 MisX    rts
 
 
+XEnter  jsr ClearX
+        lda #$80                ; bank 6 does the rest
+        rts
+
 XNew    jsr ClearX
         sta Playing             ; ClearRows leaves A = 0
         sta Level
@@ -6205,6 +6563,8 @@ SpClr   sta WR,x
         sta SpRow
         lda #152
         sta SpX
+        lda #100
+        sta SpBX
         lda Frame               ; one of four tunes
         lsr
         lsr
@@ -6225,7 +6585,6 @@ ClearX
         sta WR+LateR
         sta WR+ChRow
         sta WR+MidQ
-        sta WR+FormQ
         lda #0
         sta FormG
         sta WR+WideT
@@ -6285,17 +6644,6 @@ StColY  and RD+Two              ; (at least bit 6)
         sta Meter
         sta Meter+1
         lda SongNo
-ScMod   cmp #SCALES             ; the scales take turns
-        bcc ScOk
-        sbc #SCALES
-        bcs ScMod
-ScOk    tax
-        lda Times11,x
-        sta WR+ScOfs
-        lda Times5,x
-        sta WR+ScB
-        lda Times6,x
-        sta WR+ScF
         lda SongNo              ; every fifth song is all drums
         sec
 StDrum  sbc #5
@@ -6317,8 +6665,9 @@ LevelOk sta Level
         lda SectTab,x
         sta Sects
         lda TempoTab,x
-        clc
-        adc #1
+        ldy RD+Style
+        sec
+        adc StyTmp4,y
         sta WR+TempoB
         lsr
         lsr
@@ -6330,6 +6679,9 @@ LevelOk sta Level
         sta Wait
         sta Mult
         sta Mult+1
+        if RATE
+        inc Mult                ; (the full beat comes sooner)
+        endif
         lda #5
         sta Note
         lda #15-LEAD            ; the backing track runs LEAD steps behind,
@@ -6343,12 +6695,9 @@ LevelOk sta Level
         stx Phase               ; and on the one after, the first step begins
         rts
 
-Times11 .byte 0,11,22,33,44,55
-Times5  .byte 0,5,10,15,20,25
-Times6  .byte 0,6,12,18,24,30
-MidTab  .byte $7F,$6B,$7F,$7F,$6B,$75   ; middle rows for chords, from row 2
 SectTab .byte 2,2,2,2,2,2,3,3,3,3
         .byte 3,3,3,3,3,3,3,3,3,3,3,3,3,3
+StyTmp4 .byte 0,1,0,0,1,0,1,-1,3,1 ; as StyTmp
 TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
         echo "Bank 4 left:", STUBS-*
@@ -6631,13 +6980,842 @@ ShapeTb
         ds 256,$FF
 
 ; ======================================================================
-; BANK 6: the song's speed and the height of the paddles
+; BANK 6: the song and its groove, its speed, and the height of the paddles
 ; ======================================================================
-Extra6
+Extra6  dey
+        bmi Groove
+        bne *+5
+        jmp XSeed
+        dey
+        bne *+5
+        if RATE
+        jmp RateIn
+        else
+        jmp XSong
+        endif
+        dey
+        bne *+5
+        jmp XShow
+        dey
+        bne *+5
+        jmp ShGo
+        jmp GrvPick             ; goes on with Drift
+
+; What the backing track plays in this step. Temp = drum (place in DrCV) or 0,
+; Temp2 = bass note (as in ScaleF) or 0
+Groove  lda RD+GrvNow
+        tay
+        asl
+        asl
+        asl
+        asl
+        sta Temp                ; pointer in Temp and Temp2
+        tya
+        lsr
+        lsr
+        lsr
+        lsr
+        clc
+        adc #>Grooves
+        sta Temp2
+        ldy BStep
+        lda (Temp),y
+        tay
+        and #15
+        tax
+        lda DrumNo,x
+        sta Temp
+        lda BBar                ; a crash where a section begins
+        ora BStep
+        bne GrvBass
+        lda #cCrash-DrCV
+        ldx RD+DrumL            ; (not when the drums are yours)
+        bne GrvBass
+        sta Temp
+GrvBass ldx #0
+        stx Temp2
+        lda RD+DrumL
+        bne GrvX
+        tya
+        and #$30
+        beq GrvX
+        sta Temp4
+        ldx BBar
+        lda BProg
+        jsr Chord6              ; Y = chord
+        sty Temp3
+        ldx RD+ScOfs
+        lda ScNo4,x             ; scale * 4
+        clc
+        adc Temp3
+        tax
+        lda Temp4
+        cmp #$20
+        beq GrvB2
+        bcs GrvB3
+        lda BassT1,x
+        bne GrvBSet
+GrvB2   lda BassT2,x
+        bne GrvBSet
+GrvB3   lda BassT3,x
+GrvBSet sta Temp2
+GrvX    rts
+Chord6  CHORD_SUB 6
+
+; Once a step: which of the patterns for the next one?
+GrvPick ldx RD+Style
+        lda BProg               ; every second section has another groove
+        and #4
+        beq GrvMain
+        lda Partner6,x
+        tax
+GrvMain stx Temp3
+        ldy Mult                ; the better you play, the fuller it sounds
+        lda RD+Two
+        bpl GrvMlt
+        cpy Mult+1
+        bcs GrvMlt
+        ldy Mult+1
+GrvMlt  dey
+        lda RD+ColL             ; (when player 2 plays the drums: thin)
+        beq *+4
+        ldy #0
+        tya
+        asl
+        sta Temp4
+        lda BBar                ; every second bar is a bit different
+        lsr
+        lda Temp4
+        adc #0
+        tay
+        lda GrvPat,y
+        sta Temp4
+        lda BBar                ; and every fourth one leads on: its last
+        and #3                  ; beat, or in the last bar of a section its
+        cmp #3                  ; second half
+        bne GrvGo
+        lda BarTab6,x
+        ldy BBar
+        cpy #7
+        bne GrvFil4
+        lsr
+        bne GrvFil
+GrvFil4 sbc #4-1                ; carry is clear
+GrvFil  sec
+        sbc #1
+        cmp BStep
+        beq GrvFilY
+        bcs GrvGo
+GrvFilY lda #5
+        sta Temp4
+GrvGo   lda Temp3               ; 6 patterns for each groove, 16 bytes each
+        asl
+        adc Temp3
+        asl
+        adc Temp4
+        sta WR+GrvNow
+        jmp Drift
+GrvPat  .byte 0,0,1,2,3,2,3,4
+DrumNo  .byte 0,cKick2-DrCV,cSnar2-DrCV,cHat-DrCV,cClap-DrCV,cTomH-DrCV,cTomM-DrCV,cTomL-DrCV,cOpen-DrCV,cRim-DrCV,cBell-DrCV,cCrash-DrCV,cKick-DrCV,cSnare-DrCV
+BarTab6 .byte 16,16,12,12,16,16,12,16,16,16
+Partner6 .byte 7,4,6,3,1,0,2,0,7,5
+StyTmp  .byte 0,1,0,0,1,0,1,-1,3,1 ; frames per beat more or less
+; the bass of each chord: its root, its fifth or so, and a high note
+BassT1
+        .byte $4F,$52,$57,$50
+        .byte $52,$4F,$57,$50
+        .byte $C6,$52,$50,$4F
+        .byte $4F,$52,$57,$50
+        .byte $52,$C6,$57,$50
+        .byte $52,$C6,$57,$50
+        .byte $1A,$1F,$4F,$C6
+        .byte $4F,$52,$C6,$50
+        .byte $C6,$50,$1A,$52
+        .byte $52,$4F,$57,$50
+BassT2
+        .byte $1A,$1F,$4F,$C6
+        .byte $1F,$1A,$4F,$1F
+        .byte $52,$1F,$C6,$1A
+        .byte $1A,$1F,$4F,$C6
+        .byte $1F,$52,$4F,$1F
+        .byte $1F,$52,$4F,$1F
+        .byte $C6,$50,$1A,$52
+        .byte $1A,$1F,$52,$C6
+        .byte $52,$C6,$C6,$1F
+        .byte $1F,$1F,$4F,$1F
+BassT3
+        .byte $13,$17,$17,$14
+        .byte $17,$13,$17,$14
+        .byte $11,$17,$14,$13
+        .byte $13,$17,$17,$14
+        .byte $17,$11,$17,$14
+        .byte $17,$11,$17,$14
+        .byte $11,$14,$13,$11
+        .byte $13,$17,$11,$14
+        .byte $11,$11,$14,$0F
+        .byte $17,$13,$17,$14
+ScNo4
+
+.S      set 0
+        repeat SCALES
+        ds 11,.S*4
+.S      set .S+1
+        repend
+
+; The screen with a song's code. The paddle changes the digit that blinks, a
+; button goes on to the next one, and after the last one the game starts with
+; that song. SELECT plays it for you. Gives 0, 1 + row of a note to play, or
+; $80: start
+SgCur   = CStep                 ; digit, 0 to 5; $80 = just got here
+SgRef   = ArcB                  ; where the paddle was when its turn came, or 0:
+                                ; it moves the digit
+SgSel   = ArcB+1                ; SELECT was up since we got here
+SgIdle  = ArcT                  ; until the title comes back, in 16 frames
+SgWait  = ArcT+1                ; the paddle settles first
+XSong   lda SgCur
+        bpl SgOn
+        lda #0
+        sta SgCur
+        sta SgSel
+        ldx #ROWS-1             ; the title used this memory
+        lda #$44                ; any valid position
+SgPos
+        sta WR+PosP,x
+        sta WR+PosM,x
+        dex
+        bpl SgPos
+        lda #80
+        sta WR+P0X
+        sta WR+M0X
+        lda #0
+        sta WR+Two
+        sta WR+Comp
+        sta WR+ColL
+        sta WR+DrumL
+        sta WR+WideT
+        sta Sub
+        sta SubH
+        sta Phase
+        sta Pend
+        sta Level
+        ldx #1
+        stx Mult
+        stx Mult+1
+        ldx #NONE               ; as in the count-in, so that the paddle is put
+        stx BBar                ; in its place
+        sta BStep
+        lda #7*11
+        sta WR+ScOfs
+        lda #20
+        sta SgWait
+SgNext  lda #255
+        sta SgIdle
+        lda PadTop
+        ora #1                  ; (never 0)
+        sta SgRef
+        jmp SgShow
+SgOn    lda SgWait
+        beq SgReady
+        dec SgWait
+        jmp SgNext
+SgReady lda Frame
+        and #15
+        bne SgOn1
+        dec SgIdle
+        bne SgOn1
+        lda #NONE               ; back to the title
+        sta Playing
+        lda #0
+        rts
+SgOn1   lda SWCHB
+        and #2
+        bne SgSelUp
+        lda SgSel
+        beq SgOn2
+        lda #1|LISTEN           ; SELECT: listen
+        sta WR+Comp
+        bne SgGo
+SgSelUp sta SgSel
+SgOn2   lda Temp3               ; a button
+        beq SgPad
+        inc SgCur
+        lda SgCur
+        cmp #6
+        bcc SgNext
+        lda Temp3               ; which one tells the number of players, as on
+        and #$40                ; the title
+        beq SgTwo
+        lda SWCHB
+        and #8
+        beq *+4
+        lda #$80
+        ora #$40
+SgTwo   sta WR+Two
+        cmp #1
+        lda #0
+        rol
+        rol
+        sta WR+Comp
+        ldx #5
+        lda #0
+SgScore sta Score,x
+        dex
+        bpl SgScore
+SgGo    ldx SongNo
+        cpx #99                 ; there is no level 0
+        bcc *+4
+        ldx #0
+        stx SongNo
+        sed                     ; XSeed adds this again
+        lda RD+SongSd
+        sec
+        sbc #$37
+        sta WR+SongSd
+        cld
+        lda #$80
+        rts
+SgPad   lda SgRef               ; has the paddle moved?
+        beq SgMoves
+        sec
+        sbc PadTop
+        bcs *+6
+        eor #$FF
+        adc #1
+        cmp #8
+        bcc SgShow
+        lda #0
+        sta SgRef
+SgMoves lda PadTop              ; 14 lines for each digit, 0 at the bottom
+        ldy #10
+        sec
+SgDiv   dey
+        sbc #14
+        bcs SgDiv
+        tya
+        bpl *+4
+        lda #0
+        sta Temp2
+        jsr SgGet
+        cmp Temp2
+        beq SgShow
+        jsr SgSet
+        lda #255
+        sta SgIdle
+        jsr SgShow
+        ldx Temp2
+        inx
+        txa
+        rts
+; show the digit as a block in its row
+SgShow  jsr SgGet
+        sta Temp3
+        ldx #ROWS-1
+SgShLp  ldy #0
+        cpx Temp3
+        bne *+3
+        iny
+        sty Kind,x
+        sty Dist,x
+        dex
+        bpl SgShLp
+        lda #0
+        rts
+; digit SgCur in A
+SgGet   ldx SgCur
+        cpx #2
+        bcs SgGet2
+        jsr SgLevel
+        cpx #0
+        beq SgGetX
+        tya
+SgGetX  rts
+SgGet2  lda RD+SongSd           ; digit 2 and 3 are in the first byte, 4 and 5 in
+        cpx #4                  ; the second
+        bcc *+5
+        lda RD+SongSd+1
+        tay
+        txa
+        lsr
+        tya
+        bcs SgGetLo
+        lsr
+        lsr
+        lsr
+        lsr
+SgGetLo and #15
+        rts
+; tens (A) and ones (Y) of the level. Keeps X
+SgLevel lda SongNo
+        clc
+        adc #1
+        ldy #-1
+        sec
+SgLevLp iny
+        sbc #10
+        bcs SgLevLp
+        adc #10
+        sta Temp3
+        tya
+        ldy Temp3
+        rts
+; make it Temp2
+SgSet   ldx SgCur
+        cpx #2
+        bcs SgSet2
+        jsr SgLevel
+        cpx #0
+        bne SgSetOn
+        lda Temp2               ; new tens
+        jmp SgSetLv
+SgSetOn ldy Temp2               ; new ones
+SgSetLv sta Temp3               ; 10 * tens + ones - 1
+        asl
+        asl
+        adc Temp3
+        asl
+        sty Temp3
+        adc Temp3
+        sec
+        sbc #1
+        sta SongNo
+        rts
+SgSet2  txa
+        lsr
+        tay                     ; 1 or 2: which byte
+        lda Temp2
+        bcs SgSetLo
+        asl
+        asl
+        asl
+        asl
+        sta Temp3
+        lda #$0F
+        bne SgSetB
+SgSetLo sta Temp3
+        lda #$F0
+SgSetB  dey
+        bne SgSetB2
+        and RD+SongSd
+        ora Temp3
+        sta WR+SongSd
+        rts
+SgSetB2 and RD+SongSd+1
+        ora Temp3
+        sta WR+SongSd+1
+        rts
+
+; to that screen, from the final score or from listening. After a lost game
+; it shows the last song that was finished, if any
+XShow   lda RD+Comp
+        and #LISTEN
+        bne ShGo
+        lda RD+Comp
+        and #SOMEDONE
+        beq ShGo
+        dec SongNo
+        sed
+        lda RD+SongSd
+        sec
+        sbc #$37
+        sta WR+SongSd
+        cld
+ShGo    lda #0
+        sta Vol0
+        sta Vol1
+        sta Drum1
+        sta WR+Drum0
+        lda #NONE
+        sta OutX
+        sta BlRow
+        lda #$80
+        sta SgCur
+        lda #S_SONG
+        sta Playing
+        jmp XSong
+
+; A new song. Its code is its level and four digits (SongSd); they decide
+; everything that is not left to the player: scale, groove, random numbers.
+        if RATE
+; The music rating ROM: 30 random songs, as the game makes them, and then 30
+; more. They all come from the four digits of Batch, see RtSong, so that a
+; picture of the results is enough to know which songs they were
+; (tester/ratings.py lists them).
+;
+; The paddle picks 1 (bottom, no) to 3 (top, good), its button keeps that and
+; goes on, SELECT goes one back, the other paddle's button shows the results so
+; far. Two bits for each song, in Score and then HiScore; 0 = not rated.
+; Gives 0, 1: play song StartLv, $80: show the results
+;
+; StartLv bit 7: make a new batch, bit 6: the song is made, start it. Each
+; takes a frame of its own
+RateIn  lda RD+StartLv
+        bmi RtNew
+        asl
+        bpl RtIn
+        lsr
+        and #$3F
+        sta WR+StartLv
+        lda #0
+        sta Vol0
+        sta Vol1
+        sta Drum1
+        sta WR+Drum0
+        lda #NONE
+        sta OutX
+        sta BlRow
+        lda #1|LISTEN
+        sta WR+Comp
+        lda #1
+        rts
+RtNew   lda Rand
+        jsr SeedBcd
+        sta WR+Batch
+        lda Rand+1
+        jsr SeedBcd
+        sta WR+Batch2
+        ldx #5
+        lda #0
+RtClr   sta Score,x
+        dex
+        bpl RtClr
+        sta WR+HiScore
+        sta WR+HiScore+1
+        jmp RtGo
+RtIn    lda Playing
+        cmp #S_FINAL
+        bne RtOn
+        lda Temp3
+        beq RtNone
+        and #2
+        bne RtSame
+        lda RD+HiScore+1        ; a button: more songs, if all are rated
+        and #$0C
+        beq RtSame
+        lda Timer               ; (and not at once)
+        cmp #225
+        bcs RtNone
+        lda Frame
+        eor Rand
+        sta Rand
+        lda PadRaw
+        adc Rand+1
+        sta Rand+1
+        jmp RtNew
+RtSame  lda RD+StartLv          ; back to the song
+        jmp RtGo
+RtOn    lda PadRaw              ; where does the paddle point?
+        bit SWCHB
+        bvc RtOn1
+        eor #$FF
+        sec
+        adc #FIELD_H
+RtOn1   ldy #3
+        cmp #FIELD_H/3
+        bcc RtOn2
+        dey
+        cmp #FIELD_H*2/3
+        bcc RtOn2
+        dey
+RtOn2   tya
+        sta WR+PadTop2
+        sta Temp2
+        lda Temp3
+        bmi RtSave
+        and #$40
+        bne RtDone
+        lda Temp3
+        and #2
+        beq RtNone
+        lda RD+StartLv
+        beq RtNone
+        sec
+        sbc #1
+RtGo    ora #$40
+        sta WR+StartLv
+        jsr RtSong
+RtNone  lda #0
+        rts
+RtSave  lda RD+StartLv
+        and #3
+        tay
+        lda RD+StartLv
+        lsr
+        lsr
+        tax
+        lda RtMask,y
+        eor #$FF
+        sta Temp3
+        ldy Temp2
+        lda RtFill-1,y          ; the rating, four times
+        and Temp3
+        sta Temp2
+        lda Temp3
+        eor #$FF                ; the others stay
+        cpx #6
+        bcs RtHi
+        and Score,x
+        ora Temp2
+        sta Score,x
+        jmp RtNext
+RtHi    and RD+HiScore-6,x
+        ora Temp2
+        sta WR+HiScore-6,x
+RtNext  lda RD+StartLv
+        cmp #29
+        bcs RtDone
+        adc #1
+        bne RtGo                ; always
+RtDone  lda #0
+        sta Vol0
+        sta Vol1
+        sta Drum1
+        sta WR+Drum0
+        lda #$80
+        rts
+RtMask  .byte $FC,$F3,$CF,$3F
+RtFill  .byte $55,$AA,$FF
+
+; Song StartLv of this batch. The code is random, but in every ten songs each
+; scale and each groove comes once
+RtSong  lda RD+StartLv
+        and #$3F
+        sta Temp4
+        asl
+        asl
+        asl
+        eor RD+Batch
+        sta Rand
+        lda Temp4
+        eor RD+Batch2
+        ora #$80                ; (never 0)
+        sta Rand+1
+        ldx #24
+RtRnd   lsr Rand+1              ; 16-bit shift register
+        ror Rand
+        bcc *+8
+        lda Rand+1
+        eor #$B4
+        sta Rand+1
+        dex
+        bne RtRnd
+        lda Rand+1              ; the first two digits
+        jsr SeedBcd
+        sta WR+SongSd
+        lda Rand                ; level 1 to 19, but not the drum levels
+        and #15
+        tax
+        lda RtLevel,x
+        sta SongNo
+        lda Temp4          ; the scale: 3 * song + first digit
+        asl
+        adc Temp4
+        sta Temp
+        lda RD+Batch
+        lsr
+        lsr
+        lsr
+        lsr
+        adc Temp
+        jsr Mod10
+        txa                     ; the code has that minus the level
+        clc
+        adc #100
+        sec
+        sbc SongNo
+        jsr Mod10
+        stx Temp2
+        lda Temp4          ; the groove: 7 * song + second digit, and 4
+        ldy #0                  ; more for each ten
+        cmp #10
+        bcc RtGrv
+        ldy #4
+        cmp #20
+        bcc RtGrv
+        ldy #8
+RtGrv   sty Temp3
+        sta Temp
+        asl
+        asl
+        asl
+        sec
+        sbc Temp
+        clc
+        adc Temp3
+        sta Temp
+        lda RD+Batch
+        and #15
+        adc Temp
+        jsr Mod10
+        txa
+        clc
+        adc #100
+        sec                     ; minus 3 * level
+        sbc SongNo
+        sbc SongNo
+        sbc SongNo
+        jsr Mod10
+        txa
+        asl
+        asl
+        asl
+        asl
+        ora Temp2
+        sta WR+SongSd+1
+        rts
+XSeed   jmp SeedSet
+RtLevel .byte 0,1,2,3,5,6,7,8,10,11,12,13,15,16,17,18
+        else
+XSeed   lda RD+Comp
+        and #NEWCODE
+        beq SeedNxt
+        lda RD+Comp             ; a new game: any four digits
+        and #$FF^NEWCODE
+        sta WR+Comp
+        lda Rand
+        jsr SeedBcd
+        sta WR+SongSd
+        lda Rand+1
+        jsr SeedBcd
+        sta WR+SongSd+1
+        jmp SeedSet
+SeedNxt sed                     ; the next level: the last two digits stay, so
+        lda RD+SongSd           ; that scale and groove change every time
+        clc
+        adc #$37
+        sta WR+SongSd
+        cld
+        endif
+SeedSet lda RD+SongSd
+        sta Rand
+        lda RD+SongSd+1
+        eor SongNo
+        sta Rand+1
+        ora Rand
+        bne SeedOk
+        dec Rand                ; (all zeros would stay that way)
+SeedOk  lda RD+SongSd+1         ; the scale: level + last digit
+        and #15
+        clc
+        adc SongNo
+        jsr Mod10
+        lda ScNo11,x
+        sta WR+ScOfs
+        lda RD+SongSd+1         ; the groove: 3 * level + the digit before
+        lsr
+        lsr
+        lsr
+        lsr
+        clc
+        adc SongNo
+        adc SongNo
+        adc SongNo
+        jsr Mod10
+        lda SongNo              ; (the drum level needs 16 steps)
+SeedDr  sec
+        sbc #5
+        bcs SeedDr
+        cmp #-1
+        bne SeedSty
+        lda BarTab6,x
+        cmp #16
+        beq SeedSty
+        ldx #1
+SeedSty txa
+        sta WR+Style
+        asl
+        sta Temp
+        asl
+        adc Temp
+        sta WR+GrvNow
+        rts
+Mod10   sec                     ; X = A modulo 10
+Mod10Lp sbc #10
+        bcs Mod10Lp
+        adc #10
+        tax
+        rts
+SeedBcd tax                     ; two decimal digits from any byte
+        and #15
+        cmp #10
+        txa
+        bcc SeedBc1
+        sbc #6
+SeedBc1 cmp #$A0
+        bcc SeedBc2
+        sbc #$60
+SeedBc2 rts
+ScNo11  .byte 0,11,22,33,44,55,66,77,88,99
+
+; The grooves: 6 patterns each, thin, main, main again, full, full again, and the
+; one that leads to the next section. Low four bits: a drum (DrumNo), bits 4
+; and 5: the bass (BassT1 to 3)
+        align 256
+Grooves
+        .byte $11,$00,$00,$00,$03,$00,$10,$00,$12,$00,$00,$00,$03,$00,$00,$00 ; pop
+        .byte $11,$00,$03,$00,$12,$00,$13,$00,$11,$00,$13,$00,$22,$00,$03,$00
+        .byte $11,$00,$03,$00,$12,$00,$13,$00,$11,$00,$11,$03,$22,$00,$23,$00
+        .byte $11,$00,$13,$03,$22,$00,$13,$01,$11,$00,$13,$03,$22,$00,$33,$00
+        .byte $11,$00,$13,$03,$22,$00,$13,$01,$11,$01,$13,$03,$22,$00,$38,$00
+        .byte $11,$00,$03,$00,$12,$00,$12,$00,$15,$05,$06,$06,$27,$07,$0D,$02
+        .byte $11,$00,$00,$03,$00,$00,$13,$00,$02,$00,$00,$10,$00,$00,$03,$00 ; funk
+        .byte $11,$00,$00,$11,$03,$00,$03,$02,$13,$00,$01,$10,$02,$00,$23,$00
+        .byte $11,$00,$03,$11,$00,$03,$33,$02,$00,$03,$11,$03,$02,$10,$23,$02
+        .byte $11,$03,$13,$11,$02,$03,$33,$02,$13,$01,$11,$13,$02,$03,$23,$38
+        .byte $11,$03,$01,$13,$02,$13,$33,$02,$00,$03,$11,$13,$02,$33,$02,$23
+        .byte $11,$00,$03,$11,$02,$00,$13,$02,$15,$05,$01,$16,$06,$07,$2D,$02
+        .byte $11,$00,$00,$03,$00,$10,$12,$00,$00,$03,$00,$00,$00,$00,$00,$00 ; shuffle
+        .byte $11,$00,$03,$12,$00,$03,$11,$00,$03,$22,$00,$03,$00,$00,$00,$00
+        .byte $11,$00,$13,$12,$00,$23,$21,$00,$11,$12,$00,$33,$00,$00,$00,$00
+        .byte $11,$03,$13,$22,$03,$33,$11,$03,$31,$22,$03,$13,$00,$00,$00,$00
+        .byte $11,$03,$11,$32,$03,$13,$21,$03,$21,$12,$03,$12,$00,$00,$00,$00
+        .byte $11,$00,$03,$12,$00,$02,$15,$05,$06,$07,$07,$0D,$00,$00,$00,$00
+        .byte $11,$00,$00,$00,$03,$00,$00,$00,$03,$00,$00,$00,$00,$00,$00,$00 ; waltz
+        .byte $11,$00,$00,$00,$23,$00,$03,$00,$23,$00,$00,$00,$00,$00,$00,$00
+        .byte $11,$00,$00,$03,$22,$00,$03,$00,$32,$00,$00,$00,$00,$00,$00,$00
+        .byte $11,$00,$13,$00,$22,$00,$33,$00,$22,$00,$13,$03,$00,$00,$00,$00
+        .byte $11,$00,$03,$03,$32,$00,$21,$00,$32,$00,$03,$00,$00,$00,$00,$00
+        .byte $11,$00,$00,$00,$22,$00,$02,$00,$15,$06,$07,$0D,$00,$00,$00,$00
+        .byte $11,$00,$00,$00,$00,$00,$03,$00,$02,$00,$10,$03,$00,$00,$00,$00 ; break
+        .byte $11,$00,$11,$00,$02,$00,$00,$02,$00,$02,$11,$00,$02,$00,$00,$02
+        .byte $11,$00,$11,$03,$02,$00,$33,$02,$00,$02,$11,$03,$02,$20,$03,$02
+        .byte $11,$03,$11,$03,$02,$03,$13,$32,$03,$02,$11,$11,$02,$03,$23,$02
+        .byte $11,$03,$11,$03,$02,$33,$03,$12,$03,$02,$11,$00,$23,$03,$0D,$03
+        .byte $11,$00,$11,$00,$02,$02,$11,$02,$02,$01,$12,$02,$05,$06,$07,$07
+        .byte $19,$00,$00,$09,$00,$00,$29,$00,$20,$00,$09,$00,$00,$09,$10,$00 ; bossa
+        .byte $11,$00,$03,$19,$23,$00,$09,$20,$21,$00,$09,$10,$13,$09,$00,$00
+        .byte $11,$00,$03,$19,$23,$00,$09,$23,$21,$00,$09,$13,$13,$09,$30,$03
+        .byte $11,$03,$03,$19,$23,$03,$39,$21,$21,$03,$09,$13,$13,$09,$33,$01
+        .byte $11,$03,$09,$13,$23,$09,$33,$21,$21,$03,$03,$19,$33,$09,$13,$01
+        .byte $11,$00,$03,$19,$23,$00,$09,$20,$25,$05,$06,$06,$07,$07,$04,$00
+        .byte $11,$00,$00,$03,$00,$00,$12,$00,$00,$03,$00,$00,$00,$00,$00,$00 ; slow 12/8
+        .byte $11,$00,$03,$03,$00,$03,$22,$00,$03,$13,$00,$03,$00,$00,$00,$00
+        .byte $11,$00,$03,$03,$00,$11,$22,$00,$03,$03,$30,$03,$00,$00,$00,$00
+        .byte $11,$03,$03,$33,$03,$11,$22,$03,$03,$11,$33,$03,$00,$00,$00,$00
+        .byte $11,$03,$23,$33,$03,$01,$22,$03,$11,$11,$03,$33,$00,$00,$00,$00
+        .byte $11,$00,$03,$03,$00,$03,$12,$05,$05,$06,$07,$0D,$00,$00,$00,$00
+        .byte $01,$00,$10,$00,$03,$00,$10,$00,$01,$00,$10,$00,$03,$00,$10,$00 ; house
+        .byte $01,$00,$13,$00,$01,$00,$13,$00,$01,$00,$13,$00,$01,$00,$13,$00
+        .byte $01,$00,$18,$10,$04,$00,$18,$00,$01,$00,$18,$10,$04,$00,$28,$00
+        .byte $01,$13,$18,$03,$04,$13,$18,$03,$01,$13,$18,$03,$04,$23,$38,$03
+        .byte $01,$13,$18,$03,$04,$13,$38,$03,$01,$11,$18,$03,$04,$33,$23,$01
+        .byte $01,$00,$11,$00,$01,$00,$11,$00,$11,$01,$01,$01,$22,$02,$02,$0D
+        .byte $10,$00,$03,$00,$00,$00,$03,$00,$1C,$00,$00,$00,$00,$00,$03,$00 ; reggae
+        .byte $10,$00,$13,$00,$03,$00,$03,$00,$2C,$00,$13,$00,$03,$00,$03,$00
+        .byte $19,$00,$13,$00,$03,$10,$03,$09,$2C,$00,$03,$00,$39,$00,$03,$00
+        .byte $11,$00,$13,$03,$03,$10,$23,$00,$2C,$00,$13,$03,$01,$30,$03,$00
+        .byte $19,$00,$13,$03,$03,$10,$23,$09,$2C,$09,$13,$33,$03,$00,$08,$03
+        .byte $10,$00,$13,$00,$03,$00,$02,$00,$15,$05,$05,$06,$06,$07,$07,$0D
+        .byte $11,$00,$00,$00,$01,$00,$00,$02,$10,$00,$00,$00,$01,$00,$00,$02 ; dembow
+        .byte $11,$00,$00,$12,$01,$00,$02,$00,$11,$00,$00,$22,$01,$00,$02,$00
+        .byte $11,$03,$00,$12,$01,$03,$22,$03,$11,$03,$00,$22,$01,$03,$32,$03
+        .byte $11,$03,$03,$12,$21,$03,$22,$01,$11,$03,$03,$12,$21,$03,$32,$03
+        .byte $11,$03,$03,$12,$31,$04,$22,$03,$11,$03,$01,$12,$21,$03,$34,$02
+        .byte $11,$00,$00,$12,$01,$00,$02,$00,$15,$05,$05,$02,$06,$06,$07,$0D
+
 Drift   lda RD+WideT            ; how high does the paddle have to be?
         beq DrfPair
         lda INTIM               ; (no time: as before)
-        cmp #12
+        cmp #18
         bcc DrfPair
         cmp #40
         bcs DrfPair
@@ -6724,7 +7902,7 @@ Drift1
         lda ArcMode
         cmp #M_BOUNCE
         beq DriftX
-DriftOn lda RD+WaveB
+DriftOn lda RD+WaveC
         lsr
         lsr
         lsr
@@ -6735,8 +7913,14 @@ DriftOn lda RD+WaveB
         adc Tempo3,y
         clc
         adc Sects
+        ldy RD+Style
+        clc
+        adc StyTmp,y
         sec
         sbc #1
+        cmp #BEAT_MAX
+        bcc *+4
+        lda #BEAT_MAX
         cmp #BEAT_MIN
         bcs Drift2
         lda #BEAT_MIN
