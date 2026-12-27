@@ -6,6 +6,18 @@
 Open `game.bin`. Stella detects the paddle controller by itself. Click to start; F2 is RESET.
 On the title screen, F1 (SELECT) picks the level to start at, 1 to 8.
 
+**Two players**, on the same field: start the game with the second paddle's button.
+
+- Player 1 (white): the mouse, or the left and right arrow keys. Start: click or Space.
+- Player 2 (yellow): the up and down arrow keys. Start: the 4 key.
+- `stella -ma 01 game.bin` gives the second paddle to vertical mouse movement and
+  the right button instead.
+- The difficulty switches turn a paddle the other way: F5 and F6 for player 1, F7
+  and F8 for player 2. On a real console, set the right one to A so that both
+  paddles turn the same way.
+
+Mouse, one player:
+
 - Default: move the mouse right for up, left for down.
 - Up/down mouse movement: `stella -lc PADDLES_IAXDR game.bin`
 
@@ -43,6 +55,9 @@ A miss resets it.
 **Paddle:** 40 lines high on level 1, 20 from level 8. Every step of the
 multiplier adds 4 lines; a miss takes them away.
 
+**Two players** share the score and the energy. Besides the tune there are extra
+notes off the beat, always in the half of the field that the tune is not in.
+
 **Energy:** the length of the walls. A miss costs 2 of 16, a hit gives 1 back.
 The game ends when it runs out, and the final score screen follows; its top line
 shows the high score (red) and the level you reached (blue). Click to go on.
@@ -72,9 +87,10 @@ Python with `py65`, and `game.sym` next to the ROM (add `-sgame.sym` when buildi
 That plays 3000 frames of level 7 like a person with a mouse: a reaction delay, a
 top speed of 9 lines a frame and imperfect aim. `bot` in place of `human` plays
 perfectly, and `sloppy` wanders about and misses a lot, which is good at finding
-crashes. It reports misses per wave, frame lengths and drawing errors.
+crashes. `TWO=1` in front plays with two paddles. It reports misses per wave, frame lengths and drawing errors.
 
 **Title screen:** the last score (yellow) alternates with the high score (red).
 The high score lasts until the console is switched off.
 
-`step1/`, `step2/`, `step2b/`, `step3/`, `step4/`, `step5/` and `step6/` hold earlier versions.
+`step1/`, `step2/`, `step2b/`, `step3/`, `step4/`, `step5/`, `step6/` and
+`step7/` (one player only) hold earlier versions.

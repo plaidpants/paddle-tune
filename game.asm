@@ -1,7 +1,7 @@
 ; ---------------------------------------------------------------------
 ; PADDLE TUNE
 ; Atari 2600, NTSC. 16K cartridge with 128 bytes of extra RAM (type F6SC,
-; as used by Atari's own late cartridges). Paddle in the left port.
+; as used by Atari's own late cartridges). Paddles in the left port.
 ;
 ; Build:  dasm game.asm -f3 -ogame.bin -Ivcs -lgame.lst -sgame.sym
 ;
@@ -26,9 +26,13 @@
 ;   ball                  short notes bouncing away while the rest of
 ;                         their run is still coming in
 ;
+; With two players, both paddles are on the same field. A kernel of its own
+; draws it: missile 0 and the ball are the paddles, player 0 the white ball.
+; The composer adds notes in the half of the field that the tune is not in.
+;
 ; Bank 0 draws the picture. Bank 1 runs the game and the music, once a
 ; frame, during overscan. Bank 2 draws the title and the final score. Bank 3
-; is the composer.
+; is the composer, and draws the field for two players.
 ; ---------------------------------------------------------------------
         processor 6502
         include "vcs.h"
@@ -113,6 +117,8 @@ E_CHORD   = 3           ; slows down to a big chord
 
 COL_MISS  = $44
 COL_PAD   = $0E
+COL_PAD2  = $1E         ; second player
+PAD2_X    = PAD_X-4
 NONE      = $FF
 
 ; ======================================================================
@@ -145,7 +151,14 @@ EndTyp    = ScOfs+14
 BtnOld    = ScOfs+15    ; button in the last frame
 HiScore   = ScOfs+16    ; 3 bytes, decimal, low byte first
 ScR       = ScOfs+19    ; score picture: 4 playfield bytes for 5 rows
-CARTRAM   = ScR+20
+Two       = ScR+20      ; not 0: two players
+PadTop2   = ScR+21
+PadRaw2   = ScR+22
+Pend2     = ScR+23      ; a second note that is due now
+PendRow2  = ScR+24
+JudgeS    = ScR+25      ; Pend and PendRow meanwhile
+HitBy     = ScR+27      ; not 0: the second player hit the last note
+CARTRAM   = ScR+28
 
         seg.u vars
         org $80
@@ -247,6 +260,13 @@ Temp2   = RowEnd
 Temp3   = Row
 Temp4   = Spare
         echo "RAM free, stack included:", $100-*
+; The kernel for two players has its pointers in the stack, which is empty
+; then: they point into Masks and tell on which lines each thing shows.
+K1Top   = $F6
+K1End   = $F8
+K2Top   = $FA
+K2End   = $FC
+KBall   = $FE
 
 ; --- tables that both banks need --------------------------------------
         mac ROW_COLOURS         ; A3 at the bottom to C6 at the top
@@ -292,12 +312,16 @@ Progs{1}   .byte 0,1,2,3           ; in C: C  Am F  G
         endm
 
 ; --- the same bytes sit in every bank, so switching is safe -----------
-STUBS   = $FFBC
-CallDig = STUBS                 ; bank 0 calls the score display in bank 2
-CallCmp = STUBS+10              ; bank 1 calls the composer in bank 3
+STUBS   = $FFB0
+CallDig = STUBS+12                 ; bank 0 calls the score display in bank 2
+CallCmp = STUBS+22              ; bank 1 calls the composer in bank 3
         mac BANK_ENDS
-        org {1}+$FBC
+        org {1}+$FB0
         rorg STUBS
+        sta $FFF9               ; $FFB0: bank 0 calls the two-player kernel
+        jmp Field2
+        sta $FFF6               ; $FFB6: bank 3 returns
+        jmp FieldEnd
         sta $FFF8
         jsr Digits
         sta $FFF6
@@ -388,19 +412,50 @@ MainLoop
         sta VSYNC
 
         lda INTIM               ; see the timer note in the overscan part
-        lda #31
+        lda #32
         sta TIM64T
         jsr Diagonal
+        lda Playing
+        beq PosTit
+        lda RD+Two
+        beq PosOne
+        lda #$20                ; two players: missile 0 and the ball are the
+        sta NUSIZ0              ; paddles, 4 pixels wide
+        ldx #0
+        lda DiagX               ; player 0 is the white ball, or without one
+        ldy DiagY               ; a short note that bounces away
+        cpy #FIELD_H
+        bcc PosBall
+        ldy BlRow
+        bmi PosBall
+        lda BlX
+PosBall jsr SetX
+        lda Playing             ; the paddles stay where they are put during
+        cmp #S_PLAY             ; the count-in, when there is time for it
+        bne PosPads
+        lda BBar
+        bpl PosDone
+PosPads lda #PAD_X+1
         ldx #2
+        jsr SetX
+        lda #PAD2_X+1
+        bne PosBl
+PosTit  lda #$30                ; title: the paddle goes back to its place
+        sta NUSIZ0
+        ldx #0
+        lda #PAD_X
+        jsr SetX
+PosOne  ldx #2
         lda DiagX
         clc
         adc #1                  ; missiles and ball sit one pixel left
         jsr SetX
-        ldx #4
         lda BlX
         clc
         adc #1
+PosBl   ldx #4
         jsr SetX
+PosDone
         sta WSYNC
         sta HMOVE
         lda Playing             ; title and final score: bank 2 keeps its
@@ -475,7 +530,10 @@ TopWal0
         sta PF1
         lda Wall2,y
         sta PF2
-        ldx #WALL_H
+        lda RD+Two
+        beq TopOne
+        jmp $FFB0               ; two players: bank 3 goes on from here
+TopOne  ldx #WALL_H
 TopWall sta WSYNC
         dex
         bne TopWall
@@ -684,7 +742,7 @@ OsPad   dex                     ; of a line, so every frame has 262 lines
                                 ; read before it is set again. If it is set on
                                 ; the exact cycle that it wraps, it stays in
                                 ; fast mode and the frame length goes wrong.
-        lda #39
+        lda #38
         sta TIM64T
         inc Frame
         jmp $FFD6
@@ -1421,11 +1479,39 @@ Game    lda Playing
 GameOn  jsr ReadInput
         jsr Clock
         jsr Judge
-        jsr WhiteB
+        lda RD+Pend2            ; a second note due at the same time? The
+        beq JudgeOk             ; composer needs frames 1 and 2 of a step
+        lda Phase
+        beq JudgeTw
+        cmp #3
+        bcc JudgeOk
+JudgeTw lda Pend
+        sta WR+JudgeS
+        lda PendRow
+        sta WR+JudgeS+1
+        lda RD+Pend2
+        sta Pend
+        lda RD+PendRow2
+        sta PendRow
+        jsr Judge
+        lda Pend
+        sta WR+Pend2
+        lda RD+JudgeS
+        sta Pend
+        lda RD+JudgeS+1
+        sta PendRow
+JudgeOk jsr WhiteB
         jsr Sound
         jsr Fliers
+        lda Phase               ; the composer's frame has no time for this
+        cmp #1
+        beq GameX               ; nor does the frame that starts a song
+        ldx Phase
+        inx
+        cpx Tempo
+        beq GameX
         jsr Colors
-        jmp $FFDC
+GameX   jmp $FFDC
 
 ; ======================================================================
 ; Console switches, button and paddle
@@ -1435,8 +1521,8 @@ ReadInput
         lsr
         bcs NoReset
         jsr NewGame
-NoReset lda SWCHA               ; bit 7 low = left paddle button
-        and #$80
+NoReset lda SWCHA               ; bit 7 low = first paddle's button,
+        and #$C0                ; bit 6 low = the second one's
         tax
         eor RD+BtnOld           ; was it up before, and down now?
         and RD+BtnOld
@@ -1482,8 +1568,10 @@ NoSel
         cmp #10
         bne ReadPad
         else
-        lda Temp3
-        beq ReadPadJ
+        lda Temp3               ; the button that was pressed tells the number
+        beq ReadPadJ            ; of players
+        and #$40
+        sta WR+Two
         endif
         lda Frame               ; the moment you press picks the songs
         eor PadRaw
@@ -1527,8 +1615,38 @@ PadHOk  lda #FIELD_H            ; lowest place for its top
         lda PadH
         lsr
         sta Temp
-        lda PadRaw              ; the line the middle of the paddle points at
+        lda PadTop
+        sta Temp3
+        lda PadRaw
+        bit SWCHB               ; difficulty switch on A: turns the other way
+        bvc PadDir1
+        eor #$FF
         sec
+        adc #FIELD_H
+PadDir1 jsr PadCalc
+        sta PadTop
+        lda RD+Two
+        beq PadOne
+        lda RD+PadTop2
+        sta Temp3
+        lda RD+PadRaw2
+        bit SWCHB               ; the second one's switch: on B, Stella's up
+        bmi PadDir2             ; key goes up
+        eor #$FF
+        sec
+        adc #FIELD_H
+PadDir2 jsr PadCalc
+        sta WR+PadTop2
+PadOne
+        endif
+        ldx PadTop
+        dex
+        stx PadTop1
+        rts
+
+; A = the line the middle of a paddle points at, Temp = half its height,
+; Temp3 = its top now, Temp4 = the lowest place for that. Gives the new top.
+PadCalc sec
         sbc Temp
         bcs PadLow
         lda #0
@@ -1536,18 +1654,13 @@ PadLow  cmp Temp4
         bcc PadOk
         lda Temp4
 PadOk   clc                     ; average with the last frame to stop jitter
-        adc PadTop
+        adc Temp3
         ror
         adc #0
         cmp Temp4
         bcc PadSet
         lda Temp4
-PadSet  sta PadTop
-        endif
-        ldx PadTop
-        dex
-        stx PadTop1
-        rts
+PadSet  rts
 
         if AUTOPLAY
 ; Move at most 6 lines a frame towards the ball that is due next.
@@ -1686,6 +1799,7 @@ ClearRows
         sta FormG
         sta WR+WideT
         sta WR+WaveQ
+        sta WR+Pend2
         ldx #ROWS-1
 ClrLp   sta Kind,x
         dex
@@ -1779,8 +1893,11 @@ ClkRun  inc Phase
         jsr Backing
         jmp ClkSub
 ClkNew  cmp #3                  ; compose one frame later, to share the load,
-        bcs ClkSub              ; and the slowest parts on the one after
-        jsr CallCmp
+        bcc ClkCmp              ; and the slowest parts on the one after
+        bne ClkSub
+        lda RD+Two              ; then the extra notes for two players
+        beq ClkSub
+ClkCmp  jsr CallCmp
 ClkSub  ldx Tempo
         lda SubRow-7,x
         clc
@@ -1945,8 +2062,15 @@ AdvLate jsr Steps4
         lda Dist,x
         beq AdvDue
         bpl AdvNo
-AdvDue  sty Pend
+AdvDue  lda Pend
+        bne AdvDue2
+        sty Pend
         stx PendRow
+        beq AdvNo
+AdvDue2 tya                     ; the second one in this step
+        sta WR+Pend2
+        txa
+        sta WR+PendRow2
 AdvNo   dex
         bpl AdvLp
         lda DiagD
@@ -1957,11 +2081,18 @@ AdvNo   dex
         beq AdvEnd
         dec DiagD
         bne AdvEnd
-        lda #K_DIAG
-        sta Pend
         lda DiagRow
         and #15
-        sta PendRow
+        tax
+        lda #K_DIAG
+        ldy Pend
+        bne AdvDia2
+        sta Pend
+        stx PendRow
+        rts
+AdvDia2 sta WR+Pend2
+        txa
+        sta WR+PendRow2
 AdvEnd  rts
 
 ; steps that row X, of kind Y, takes at the paddle
@@ -1986,22 +2117,38 @@ StpNorm lda Notes,y
 Judge   lda Pend
         beq JudgeX
         ldx PendRow
-        lda RowY,x
-        clc
-        adc #BLOCK_H-1
-        cmp PadTop
-        bcc NoTouch
+        lda #0
+        sta WR+HitBy
         lda PadTop
-        clc
-        adc PadH                ; one more than its last line
-        sbc #0
-        cmp RowY,x
-        bcs Hit
+        jsr Touch
+        bcc NotOne
+        jmp Hit
+NotOne  lda RD+Two
+        beq NoTouch
+        lda RD+PadTop2
+        jsr Touch
+        bcc NoTouch
+        lda #1
+        sta WR+HitBy
+        jmp Hit
 NoTouch lda Phase
         cmp #GRACE
         bcc JudgeX
         jmp Miss
 JudgeX  rts
+; does a paddle with its top at line A touch the ball in row X? Carry: yes
+Touch   sta Temp
+        lda RowY,x
+        clc
+        adc #BLOCK_H-1
+        cmp Temp
+        bcc TouchX
+        lda Temp
+        clc
+        adc PadH                ; one more than its last line
+        sbc #0
+        cmp RowY,x
+TouchX  rts
 
 ; play the note of row X
 PlayNote lda #NONE
@@ -2675,7 +2822,18 @@ NoFlH   lda FlashM
         dec FlashM
         lda #COL_MISS
         sta WallCol
-NoFlM   stx COLUP0
+NoFlM   lda RD+Two
+        beq ColOne
+        lda RD+HitBy            ; two players: who hit it flashes
+        beq ColP1
+        cpx #COL_PAD            ; flash over
+        beq ColP1
+        stx BlCol
+        ldx #COL_PAD
+        bne ColOne
+ColP1   lda #COL_PAD2
+        sta BlCol
+ColOne  stx COLUP0
         lda #$1C                ; score
         ldy Playing
         bne ScFinal
@@ -3387,9 +3545,70 @@ SpMask
 ; Composer: runs once a step, LEAD steps ahead of the backing track
 ; ======================================================================
 Cmp3    lda Phase
-        cmp #1
-        beq Compose
+        cmp #2
+        bcc Compose
+        bne Extra
         jmp Late
+; Two players: single blocks off the beat, in the half of the field that
+; the last note is not in, so that each player has something to do. Takes
+; a free row whose note is in the chord.
+Extra   lda Sects
+        bmi ExtraX
+        bne ExtraOn
+        lda CBar                ; not when the song is about to close
+        cmp #7
+        bcs ExtraX
+ExtraOn lda RD+WaveC
+        cmp #W_CHORD*8
+        beq ExtraX
+        ldx Level
+        lda CStep               ; one step ahead already
+        and ExtMask,x
+        cmp #3
+        bne ExtraX
+        lda Prog
+        ldx CBar
+        jsr Chord3
+        lda ChordBit,y
+        sta Temp2
+        jsr RandAny
+        and #3
+        clc
+        adc #1                  ; row 1 to 4
+        ldx Note
+        cpx #ROWS/2+1
+        bcs ExtraLo
+        adc #5                  ; or 6 to 9
+ExtraLo sta Temp
+        ldy #4
+ExtraLp sty Temp3
+        lda Temp
+        clc
+        adc Offs,y
+        tax
+        lda Kind,x
+        bne ExtraNo
+        txa
+        clc
+        adc RD+ScOfs
+        tay
+        lda ChordTab,y
+        and Temp2
+        beq ExtraNo
+        lda #1
+        sta Kind,x
+        lda #LEAD
+        sta Dist,x
+ExtraX  rts
+ExtraNo ldy Temp3
+        dey
+        bpl ExtraLp
+        rts
+RandAny lda Rand                ; good enough, and quick
+        eor Frame
+        eor SeedB
+        rts
+ExtMask .byte 7,7,3,3,3,3,3,3   ; per level: on step 2 of 8, or of 4
 Compose lda Sects
         bpl CmpOn
         lda OutI                ; the closing melody
@@ -4030,5 +4249,205 @@ OutRow  .byte 9,8,7,6,5,0,0,0           ; A G E D C, down
         .byte 2,3,4,6,5,0,0,0           ; D E A D C
         .byte 4,3,0,2,1,0,0,0           ; A E A D C, low
 OutKind .byte K_BAR|$30,1,4,0           ; the last note for each ending
+; ======================================================================
+; The field for two players
+; ======================================================================
+        mac MASK_PTR            ; {1} = {2} - A
+        sta Temp
+        lda #<{2}
+        sec
+        sbc Temp
+        sta {1}
+        lda #>{2}
+        sbc #0
+        sta {1}+1
+        endm
+
+Field2  sta WSYNC               ; line 1 of the top wall
+        lda PadTop
+        MASK_PTR K1Top,MaskOn
+        lda PadTop
+        clc
+        adc PadH
+        MASK_PTR K1End,MaskOff
+        sta WSYNC
+        lda RD+PadTop2
+        MASK_PTR K2Top,MaskOn
+        lda RD+PadTop2
+        clc
+        adc PadH
+        MASK_PTR K2End,MaskOff
+        sta WSYNC
+        lda DiagY               ; white ball, or a short note, or nothing
+        cmp #FIELD_H
+        bcc FldBall
+        ldx BlRow
+        bmi FldNone
+        lda RowY3,x
+        bne FldBall
+FldNone lda #FIELD_H
+FldBall MASK_PTR KBall,MaskBal
+        ldy #0
+        sta WSYNC
+        lda #%00100000          ; ball 4 pixels wide
+        sta CTRLPF
+        sty PF0                 ; one blank line between wall and field
+        sty PF1
+        sty PF2
+        lda BlCol
+        sta COLUPF              ; from here the second paddle's colour
+        sty VBLANK              ; the paddle inputs start to charge
+        sty PadRaw
+        tya
+        sta WR+PadRaw2
+        lda (K1Top),y
+        and (K1End),y
+        sta ENAM0
+        lda (K2Top),y
+        and (K2End),y
+        sta ENABL
+        ldx #ROWS
+        stx Row
+        lda #0
+        jmp Row2
+
+        org $4000+(ShapeTb&$FFF)  ; the rows' shape pointers were made for bank 0
+        rorg ShapeTb
+.N      set 0
+        repeat 9
+        ds 11,<($FF00>>.N)
+.N      set .N+1
+        repend
+
+; Y = line. As the kernel in bank 0: 16 lines per row, 5 to 15 for balls.
+        align 256
+Row2    sta WSYNC               ; --- line 0; A = white ball
+        ldx #0
+        stx GRP1
+        stx ENAM1
+        sta GRP0
+        ldx Row
+        dex
+        bpl Row2Ok
+        lda #0
+        sta GRP0
+        sta ENAM0
+        sta ENABL
+        jmp $FFB6
+Row2Ok  stx Row
+        lda RD+PosM,x
+        sta HMM1
+        lda RD+Ctl,x
+        sta NUSIZ1
+        lda RowCol3,x
+        sta COLUP1
+        lda RD+ShL,x
+        sta Shp
+        lda INPT1
+        bmi F2a
+        sty WR+PadRaw2
+F2a     lda RD+PosP,x
+        sta HMP1
+        and #15
+        sec
+        sta WSYNC               ; --- line 1
+Place2P sbc #1
+        bne Place2P
+        sta RESP1
+        sta WSYNC               ; --- line 2
+        lda INPT0
+        bmi F2b
+        sty PadRaw
+F2b     iny
+        iny
+        lda RD+ShH,x
+        sta Shp+1
+        lda (K1Top),y
+        and (K1End),y
+        sta ENAM0
+        lda (K2Top),y
+        and (K2End),y
+        sta ENABL
+        lda (KBall),y
+        sta GRP0
+        lda RD+PosM,x
+        and #15
+        sec
+        sta WSYNC               ; --- line 3
+Place2M sbc #1
+        bne Place2M
+        sta RESM1
+        sta WSYNC               ; --- line 4
+        sta HMOVE
+        iny
+        iny
+        iny
+        lda (Shp),y
+        sta GRP1
+        lda (K1Top),y
+        and (K1End),y
+        sta ENAM0
+        lda (K2Top),y
+        and (K2End),y
+        sta ENABL
+        lda EndTab3,x
+        sta RowEnd
+        lda RD+MOn,x
+        tax
+        lda (KBall),y
+Ball2   sta WSYNC               ; --- lines 5, 7 ... 15: first paddle
+        stx ENAM1
+        sta GRP0
+        lda INPT0
+        bmi F2c
+        sty PadRaw
+F2c     iny
+        lda (Shp),y
+        sta GRP1
+        lda (K1Top),y
+        and (K1End),y
+        sta ENAM0
+        lda (K2Top),y
+        and (K2End),y
+        sta ENABL
+        lda (KBall),y
+        cpy RowEnd
+        bne Ball2b
+        jmp Row2
+Ball2b  sta WSYNC               ; --- lines 6, 8 ... 14: second paddle
+        stx ENAM1
+        sta GRP0
+        lda INPT1
+        bmi F2d
+        sty WR+PadRaw2
+F2d     iny
+        lda (Shp),y
+        sta GRP1
+        lda (K1Top),y
+        and (K1End),y
+        sta ENAM0
+        lda (K2Top),y
+        and (K2End),y
+        sta ENABL
+        lda (KBall),y
+        jmp Ball2
+        if >* != >Row2
+        echo "WARNING: two-player kernel crosses a page"
+        endif
+RowCol3 ROW_COLOURS
+RowY3   ROW_LINES
+EndTab3
+Y       set ROWS-1
+        repeat ROWS
+        .byte Y*ROW_H+ROW_H
+Y       set Y-1
+        repend
+; Masks: what (K..),y reads. Zeros, a ball, zeros, 176 ones, zeros.
+Masks   ds FIELD_H,0
+MaskBal ds BLOCK_H,$FF
+        ds FIELD_H,0
+MaskOn  ds FIELD_H,$FF
+MaskOff ds FIELD_H+2,0
+
         echo "Bank 3 left:", STUBS-*
         BANK_ENDS $4000
