@@ -155,17 +155,30 @@ FormQ     = ScOfs+13    ; a formation to launch on the next frame, or NONE
 EndTyp    = ScOfs+14
 BtnOld    = ScOfs+15    ; button in the last frame
 HiScore   = ScOfs+16    ; 3 bytes, decimal, low byte first
-ScR       = ScOfs+19    ; score picture: 4 playfield bytes for 5 rows
-Two       = ScR+20      ; not 0: two players
-PadTop2   = ScR+21
-PadRaw2   = ScR+22
-Pend2     = ScR+23      ; a second note that is due now
-PendRow2  = ScR+24
-JudgeS    = ScR+25      ; Pend and PendRow meanwhile
-HitBy     = ScR+27      ; not 0: the second player hit the last note
-TempoB    = ScR+28      ; frames per beat
-ScoreCol  = ScR+29
-CARTRAM   = ScR+30
+Digs      = ScOfs+19    ; score display: the six digits
+Two       = Digs+6      ; not 0: two players; bit 7: each on their own
+PadTop2   = Digs+7
+PadRaw2   = Digs+8
+Pend2     = Digs+9      ; a second note that is due now
+PendRow2  = Digs+10
+JudgeS    = Digs+11     ; Pend and PendRow meanwhile
+HitBy     = Digs+13     ; not 0: the second player hit the last note. Each on
+                        ; their own: bit 0 = player 1, bit 1 = player 2
+TempoB    = Digs+14     ; frames per beat
+ScoreCol  = Digs+15
+; two players, each on their own; players are bits as in HitBy
+VKind     = Digs+16     ; the note that is being judged: kind, 0 = none
+VRow      = Digs+17
+VThis     = Digs+18     ; who caught it
+VGot      = Digs+19     ; who caught a note in this step
+VStep     = Digs+20     ; bit 0: a note got away, bit 1: a long note is under
+                        ; way, bit 6: a new note was due
+VHold     = Digs+21     ; who is holding a long note
+Alive     = Digs+22     ; who is still in
+WallCol2  = Digs+23
+VBusy     = Digs+24     ; frame 3 of the step: the composer needs it
+VFull     = Digs+25     ; how many rows are in use
+CARTRAM   = Digs+26
 
         seg.u vars
         org $80
@@ -193,11 +206,12 @@ OutI    ds 1            ; place in the closing melody
 Level   ds 1            ; difficulty, 0 to LEVELS-1
 SongNo  ds 1            ; levels finished
 Sects   ds 1            ; 8-bar sections left; negative = closing melody
-Meter   ds 1            ; energy
-Mult    ds 1            ; points per note, 1 to 4
-Streak  ds 1
+; one for each player
+Meter   ds 2            ; energy
+Mult    ds 2            ; points per note, 1 to 4
+Streak  ds 2
 Misses  ds 1            ; in this song
-Score   ds 3            ; decimal, low byte first
+Score   ds 6            ; decimal, low byte first
 Timer   ds 1
 Tempo   ds 1            ; frames in this step
 Phase   ds 1            ; frame in step
@@ -207,6 +221,7 @@ PadRaw  ds 1
 PadTop  ds 1
 PadTop1 ds 1            ; PadTop-1, for the kernel
 PadH    ds 1            ; paddle height now
+PadH2   ds 1
 Shp     ds 2            ; kernel: shape of this row
 DiagX   ds 1
 DiagY   ds 1
@@ -238,13 +253,6 @@ FlashH  ds 1
 FlashM  ds 1
 HitCol  ds 1
 WallCol ds 1
-ScCnt   ds 1            ; score display: 1 = digits picked, picture not yet
-Dig1    ds 1
-Dig2    ds 1
-Dig3    ds 1
-Dig4    ds 1
-Dig5    ds 1
-Dig6    ds 1
 FormG   ds 1            ; steps until a formation's first note
 FormX   ds 1            ; Rows: position of its first block
 OutX    ds 1            ; parts of a split block: position on the way out
@@ -274,6 +282,8 @@ K1End   = $F8
 K2Top   = $FA
 K2End   = $FC
 KBall   = $FE
+; So does the score display: the digits that it draws
+Draw1   = $F6
 
 ; --- tables that both banks need --------------------------------------
         mac ROW_COLOURS         ; A3 at the bottom to C6 at the top
@@ -326,6 +336,7 @@ Progs{1}   .byte 0,1,2,3           ; in C: C  Am F  G
 
 ; --- the same bytes sit in every bank, so switching is safe -----------
 STUBS   = $FFA6
+VS_OS   = 30                    ; overscan time with two scores
 CallDg1 = STUBS                 ; bank 1 calls the score display in bank 2
 CallDig = STUBS+22                 ; bank 0 calls the final score in bank 2
 CallCmp = STUBS+32              ; bank 1 calls the composer in bank 3
@@ -429,14 +440,25 @@ MainLoop
 
         lda INTIM               ; see the timer note in the overscan part
         lda #31
-        sta TIM64T
+ 
+        ldx RD+Two
+        bpl VbTimer
+        ldx Playing             ; (not on the title and final score)
+        beq VbTimer
+        cpx #S_FINAL
+        beq VbTimer
+        lda #28                 ; two scores: more time for the game
+VbTimer sta TIM64T
         jsr Diagonal
         lda Playing
         beq PosTit
         lda RD+Two
         beq PosOne
-        lda #$20                ; two players: missile 0 and the ball are the
-        sta NUSIZ0              ; paddles, 4 pixels wide
+        asl                     ; two players: missile 0 and the ball are the
+        lda #$20                ; paddles, 4 pixels wide. Each on their own:
+        bcc PosNus              ; one column, so the first one is 8 wide
+        lda #$30
+PosNus  sta NUSIZ0
         ldx #0
         lda DiagX               ; player 0 is the white ball, or without one
         ldy DiagY               ; a short note that bounces away
@@ -446,15 +468,22 @@ MainLoop
         bmi PosBall
         lda BlX
 PosBall jsr SetX
-        lda Playing             ; the paddles stay where they are put during
-        cmp #S_PLAY             ; the count-in, when there is time for it
-        bne PosPads
-        lda BBar
-        bpl PosDone
-PosPads lda #PAD_X+1
+        lda BBar                ; the paddles stay where they are put during
+        bpl PosDone             ; the count-in, when there is time for it
+        lda BStep
+        cmp #11
+        bcs PosDone
+PosPads lda RD+Two
+        bmi PosVs
+        lda #PAD_X+1
         ldx #2
         jsr SetX
         lda #PAD2_X+1
+        bne PosBl
+PosVs   lda #PAD2_X+1
+        ldx #2
+        jsr SetX
+        lda #PAD_X+1
         bne PosBl
 PosTit  lda #$30                ; title: the paddle goes back to its place
         sta NUSIZ0
@@ -490,42 +519,8 @@ WaitVB  lda INTIM
         ; --- score: 6 digits, 5 rows of 2 lines, drawn with the playfield ---
         lda RD+ScoreCol
         sta COLUPF
-        ldy #9
-        ldx #4
-        sta WSYNC
-        lda #%10000000          ; beam on, paddle input still grounded
-        sta VBLANK
-ScoreLp sta WSYNC
-        lda #0
-        sta PF0
-        lda RD+ScR,x
-        sta PF1
-        lda RD+ScR+5,x
-        sta PF2
-        lda RD+ScR+10,x         ; right half
-        nop
-        nop
-        nop
-        sta PF0
-        lda RD+ScR+15,x
-        nop
-        sta PF1
-        lda #0
-        nop
-        nop
-        nop
-        sta PF2
-        dey
-        bmi ScoreX
-        tya
-        lsr
-        tax
-        bpl ScoreLp
-ScoreX  sta WSYNC
-        lda #0
-        sta PF0
-        sta PF1
-
+        ldy #2
+        jsr CallDig
         lda Playing
         beq SplGo2
         cmp #S_FINAL
@@ -704,6 +699,8 @@ NoDia5  cpy RowEnd
         endif
 
 FieldEnd                        ; we are in the blank line below the field
+        lda RD+Two
+        bmi FieldVs
         lda Meter
         lsr
         tay
@@ -722,6 +719,31 @@ FieldEnd                        ; we are in the blank line below the field
 BotWall sta WSYNC
         dex
         bne BotWall
+        beq SplEnd
+FieldVs lda Meter+1             ; each on their own: the second player's
+        lsr                     ; energy and score
+        tay
+        ldx #%00110001
+        lda RD+WallCol2
+        sta WSYNC
+        stx CTRLPF
+        sta COLUPF
+        lda Wall0,y
+        sta PF0
+        lda Wall1,y
+        sta PF1
+        lda Wall2,y
+        sta PF2
+        ldy #3
+        jsr CallDig
+        lda #%10000010
+        sta VBLANK
+        ldx #6
+OsPad2  dex
+        bne OsPad2
+        lda INTIM
+        lda #VS_OS
+        bne OsTimer
 SplEnd  lda #%00110000
         sta CTRLPF
         lda #%10000010
@@ -739,7 +761,7 @@ SplDone lda #%10000010          ; after the title
 SplPad  dex
         bne SplPad
         lda INTIM
-        lda #5
+        lda #4
         sta TIM64T
 SplWait lda INTIM
         bne SplWait
@@ -755,7 +777,7 @@ OsPad   dex                     ; of a line, so every frame has 262 lines
                                 ; the exact cycle that it wraps, it stays in
                                 ; fast mode and the frame length goes wrong.
         lda #39
-        sta TIM64T
+OsTimer sta TIM64T
         inc Frame
         jmp $FFD6
 GameDone
@@ -1128,8 +1150,16 @@ BarHere pha                     ; --- at the paddle
         bcs BarCov
         lda RD+Two
         beq BarFree
+        lda PadH                ; (the second one's height)
+        sta Temp
+        lda PadH2
+        sta PadH
+        lda Temp
+        pha
         lda RD+PadTop2
         jsr Covers
+        pla
+        sta PadH
         bcs BarCov
 BarFree ldy #1
 BarCov  pla
@@ -1542,7 +1572,11 @@ Game    lda Playing
         jsr NewGame
 GameOn  jsr ReadInput
         jsr Clock
-        jsr Judge
+        lda RD+Two
+        bpl GameCo
+        jsr VJudge              ; two players, each on their own
+        jmp JudgeOk
+GameCo  jsr Judge
         lda RD+Pend2            ; a second note due at the same time? The
         beq JudgeOk             ; composer needs frames 1 and 2 of a step
         lda Phase
@@ -1577,18 +1611,28 @@ GameDsp lda Playing             ; the score display: first the digits, then the
         bne GameDig             ; mix. During a song in the two frames of a step
         lda Phase               ; that have most time.
         cmp #5
-        beq GameDig
-        cmp #6
         bne GameNoD
 GameDig ldy #0
         jsr CallDg1
 GameNoD lda Phase               ; the composer's frame has no time for this
-        cmp #2                  ; nor does the one with the hits
+        ldx RD+Two
+        bpl GameNo1
+        cmp #0                  ; frame 1 to 3 are full, and so is 4 when a
+        beq GameCol             ; second note is due
+        cmp #4
+        bcc GameNo2
+        bne GameCol
+        lda RD+PendRow2
+        bmi GameCol
+        bpl GameNo2
+GameNo1 cmp #2                  ; nor does the one with the hits
         bcs GameCol
+GameNo2
         lda Playing
         cmp #S_PLAY
         beq GameX
-GameCol jsr Colors
+GameCol ldy #4
+        jsr CallDg1
 GameX   jmp $FFDC
 
 ; ======================================================================
@@ -1649,7 +1693,14 @@ NoSel
         lda Temp3               ; the button that was pressed tells the number
         beq ReadPadJ            ; of players
         and #$40
-        sta WR+Two
+        beq InOne
+        sta Temp3
+        lda SWCHB               ; switch on colour: each on their own, on
+        and #8                  ; black and white: together
+        beq InBoth
+        lda #$80
+InBoth  ora Temp3
+InOne   sta WR+Two
         endif
         lda Frame               ; the moment you press picks the songs
         eor PadRaw
@@ -1661,9 +1712,11 @@ NoSel
         lda RD+StartLv
         sta SongNo
         lda #0
-        sta Score
-        sta Score+1
-        sta Score+2
+.N      set 0
+        repeat 6
+        sta Score+.N
+.N      set .N+1
+        repend
         jmp StartSong           ; enough work for this frame
 ; The paddle's height: less on later levels, 4 more for each step of the
 ; multiplier, and enough for all three notes while chords are about.
@@ -1683,7 +1736,30 @@ PadGoal cmp PadH                ; change it smoothly
         inc PadH
         bne PadHOk
 PadLess dec PadH
-PadHOk  lda #FIELD_H            ; lowest place for its top
+PadHOk  lda PadH
+        ldy RD+Two
+        bpl PadH2Ok
+        lda RD+WideT            ; the second player's, in the same way
+        beq PadThi2
+        lda #PAD_WIDE
+        bne PadGoa2
+PadThi2 ldx Level
+        ldy Mult+1
+        lda PadTab,x
+        clc
+        adc PadPlus-1,y
+PadGoa2 ldx PadH2
+        sta Temp4
+        cpx Temp4
+        beq PadH2X
+        bcc PadMor2
+        dex
+        dex
+PadMor2 inx
+        bne PadH2X
+PadH2Ok tax
+PadH2X  stx PadH2
+        lda #FIELD_H            ; lowest place for its top
         sec
         sbc PadH
         sta Temp4
@@ -1713,7 +1789,28 @@ PadDir1 jsr PadCalc
         eor #$FF
         sec
         adc #FIELD_H
-PadDir2 jsr PadCalc
+PadDir2 tax
+        lda PadH2
+        lsr
+        sta Temp
+        lda #FIELD_H
+        sec
+        sbc PadH2
+        sta Temp4
+        txa
+        jsr PadCalc
+        sta WR+PadTop2
+        lda RD+Two
+        bpl PadOne
+        lda RD+Alive            ; who is out has no paddle: it is below the
+        lsr                     ; field
+        tax
+        bcs PadIn1
+        lda #FIELD_H
+        sta PadTop
+PadIn1  txa
+        bne PadOne
+        lda #FIELD_H
         sta WR+PadTop2
 PadOne
         endif
@@ -1851,10 +1948,13 @@ NewGame jsr ClearRows
         sta Timer
         lda PadTab
         sta PadH
+        sta PadH2
         lda #ENERGY
         sta Meter
+        sta Meter+1
         lda #1
         sta Mult
+        sta Mult+1
         lda #5                  ; no title letter half drawn
         sta SpRow
         lda #$80
@@ -1878,6 +1978,7 @@ ClearRows
         sta WR+WideT
         sta WR+WaveQ
         sta WR+Pend2
+        sta WR+VKind
         ldx #ROWS-1
 ClrLp   sta Kind,x
         dex
@@ -1904,9 +2005,13 @@ StBall  sta WR+BOn,x
         sta ArcQ
         sta Misses
         sta Streak
+        sta Streak+1
         sta WR+WaveN
+        lda #3                  ; and both players are in again
+        sta WR+Alive
         lda #ENERGY             ; every level starts with full energy
         sta Meter
+        sta Meter+1
         lda SongNo
 ScMod   cmp #SCALES             ; the scales take turns
         bcc ScOk
@@ -1942,21 +2047,18 @@ LevelOk sta Level
         sta Playing
         sta Wait
         sta Mult
+        sta Mult+1
         lda #5
         sta Note
         lda #15-LEAD            ; the backing track runs LEAD steps behind,
         sta BStep               ; with two drum beats to count you in
         lda #$FF
         sta BBar
-        lda #2                  ; the composer picks the first wave now
-        sta Phase
-        sta WR+WaveQ
-        jsr CallCmp
-        lda RD+WaveC
-        sta WR+WaveB
+        sta WR+WaveQ            ; the composer picks a wave on the next frame
         ldx Tempo
         dex
-        stx Phase               ; first step on the next frame
+        dex
+        stx Phase               ; and on the one after, the first step begins
         rts
 
 ; ======================================================================
@@ -1973,8 +2075,15 @@ ClkRun  inc Phase
         lda #0
         sta Phase
         jsr Advance
-        jsr Backing
+        ldx RD+Two              ; two players, each on their own: more to do,
+        bpl ClkBack             ; so the backing track has the next frame,
+        ldx BStep               ; and the notes sound together with it
+        inx
+        txa
+        bpl ClkTmp
+ClkBack jsr Backing
         lda BStep               ; this step's share of the beat
+ClkTmp
         and #3
         tax
         lda RD+TempoB
@@ -1984,16 +2093,46 @@ ClkRun  inc Phase
         lsr
         sta Tempo
         jmp ClkSub
-ClkNew  cmp #4
-        bne ClkNew2
-        jsr Drift
+ClkNew  ldx RD+Two
+        bpl ClkNewC
+        cmp #2                  ; everything one frame later
+        bcs ClkVs2
+        jsr Backing
         jmp ClkSub
+ClkVs2  cmp #3
+        bne ClkVs3
+        lda RD+MidQ             ; is there anything to launch late?
+        and RD+FormQ
+        eor #NONE
+        ora RD+WaveQ
+        sta WR+VBusy
+        beq ClkSub
+        lda #3
+ClkVs3  sec
+        sbc #1
+        cmp #3
+        beq ClkCmp
+ClkNewC cmp #4
+        bne ClkNew2
+        beq ClkCmp
 ClkNew2 cmp #3                  ; compose one frame later, to share the load,
         bcc ClkCmp              ; and the slowest parts on the one after
-        bne ClkSub
+        bne ClkWave
         lda RD+Two              ; then the extra notes for two players
         beq ClkSub
 ClkCmp  jsr CallCmp
+        jmp ClkSub
+ClkWave lda RD+WaveQ            ; a new song: the first wave
+        beq ClkSub
+        lda Phase
+        pha
+        lda #NONE
+        sta Phase
+        jsr CallCmp
+        pla
+        sta Phase
+        lda RD+WaveC
+        sta WR+WaveB
 ClkSub  ldx Tempo
         lda SubRow-7,x
         clc
@@ -2025,7 +2164,8 @@ BtNow   lda Playing
         cmp #S_TALLY
         beq Tally
         cmp #S_HOLD
-        beq ToCard
+        bne *+5
+        jmp ToCard
         cmp #S_CARD
         beq NextSong
         cmp #S_OVER
@@ -2068,7 +2208,7 @@ Tally   ldx Note
         lda #9
         sta Timer
         lda #$10
-        jmp AddScore
+        bne AddAll
 TallyEnd lda #S_HOLD
         sta Playing
         lda #100
@@ -2078,9 +2218,24 @@ TallyEnd lda #S_HOLD
         lda #60                 ; perfect: long flash
         sta FlashH
         lda #$99
-        jsr AddScore
+        jsr AddAll
         lda #1
-        jmp AddScore
+; add A to the score of everyone who made it to the end
+AddAll  ldx RD+Two
+        bpl AddScore
+        tay
+        lda RD+Alive
+        lsr
+        bcc AddAll2
+        tya
+        jsr AddScore
+AddAll2 lda RD+Alive
+        and #2
+        beq AddAllX
+        tya
+        ldx #3
+        bne AddScoX
+AddAllX rts
 
 ToCard  jsr ClearRows
         inc SongNo
@@ -2103,16 +2258,17 @@ EndSong jsr ClearRows           ; the last note has rung out
 
 ; add A (decimal) to the score
 AddScore
-        sed
+        ldx #0
+AddScoX sed                     ; X = 0: player 1, 3: player 2. Keeps Y
         clc
-        adc Score
-        sta Score
-        lda Score+1
+        adc Score,x
+        sta Score,x
+        lda Score+1,x
         adc #0
-        sta Score+1
-        lda Score+2
+        sta Score+1,x
+        lda Score+2,x
         adc #0
-        sta Score+2
+        sta Score+2,x
         cld
         rts
 
@@ -2229,6 +2385,8 @@ Judge   lda Pend
         ldx PendRow
         lda #0
         sta WR+HitBy
+        lda PadH
+        sta Temp4
         lda PadTop
         jsr Touch
         bcc NotOne
@@ -2271,7 +2429,7 @@ TouchGo lda RowY,x
         bcc TouchX
         lda Temp
         clc
-        adc PadH                ; one more than its last line
+        adc Temp4               ; its height: one more than its last line
         adc Temp2
         sbc #0
         cmp RowY,x
@@ -2368,20 +2526,179 @@ HitFlyK ldy Pend                ; (a chord's other notes go along)
         jsr Chorus
 HitCnt  lda #0
         sta Pend
-        lda Meter
+        ldx RD+Two              ; each on their own: VJudge sees to that
+        bmi HitX
+        tax
+; player X (0 or 1) has caught a note
+Credit  lda Meter,x
         cmp #ENERGY
         bcs HitFull
-        inc Meter
-HitFull inc Streak              ; 8 in a row: one more point per note
-        lda Streak
+        inc Meter,x
+HitFull inc Streak,x            ; 8 in a row: one more point per note
+        lda Streak,x
         and #7
         bne HitPts
-        lda Mult
+        lda Mult,x
         cmp #4
         bcs HitPts
-        inc Mult
-HitPts  lda Mult
-        jmp AddScore
+        inc Mult,x
+HitPts  lda Mult,x
+        cpx #0
+        beq AddScoJ
+        ldx #3
+AddScoJ jmp AddScoX
+HitX    rts
+
+; ======================================================================
+; Two players, each on their own. Each has to catch every note. When two are
+; due at once, each has to catch one, and both pay if one gets away. Two
+; notes are judged one after the other, in frames 1-3 and 4-6 of the step; a
+; single one has frames 1-4 (the composer may need 2 and 3). In frame 6 whoever missed pays.
+; ======================================================================
+VJudge  lda Playing
+        cmp #S_PLAY
+        bne HitX
+        ldy Phase               ; (frame 0 is full)
+        beq HitX
+        dey
+        beq VNew
+        cpy #2
+        bcc HitX                ; frame 2 and maybe 3 are the composer's
+        bne VJud3
+        lda RD+VBusy
+        bne HitX
+        beq VWin
+VJud3   cpy #3
+        beq VThird
+        cpy #5
+        bcc VLate
+        bne HitX
+        jsr VLate
+        jsr VClose
+        jmp VSettle
+VLate   lda RD+PendRow2         ; frame 4 and 5: only if there is a second
+        bpl VWin
+        rts
+VThird  lda RD+Pend2
+        bne VSecond
+        lda #NONE
+        sta WR+PendRow2
+        bne VWin
+VSecond jsr VClose              ; the first one's time is up
+        ldy RD+Pend2
+        ldx RD+PendRow2
+        lda #0
+        sta WR+Pend2
+        beq VLoad
+VNew    lda #0
+        sta WR+VGot
+        sta WR+VStep
+        ldy Pend
+        ldx PendRow
+        sta Pend
+; note in row X, kind Y
+VLoad   lda #0
+        sta WR+VThis
+        tya
+        sta WR+VKind
+        beq HitX
+        txa
+        sta WR+VRow
+        cpy #K_BAR
+        bne VFresh
+        lda Dist,x              ; a long note that is under way?
+        bne VUnder
+        sta WR+VHold
+VFresh  lda RD+VStep
+        ora #$40
+        sta WR+VStep
+ 
+        bne VWin
+VUnder  lda RD+VStep
+        ora #2
+        sta WR+VStep
+; is a paddle there now?
+VWin    lda RD+VKind
+        beq VWinX
+        lda RD+VThis
+        lsr
+        bcs VWin2
+        lda PadH
+        sta Temp4
+        ldx RD+VRow
+        lda PadTop
+        jsr Touch
+        bcc VWin2
+        lda #1
+        jsr VCatch
+VWin2   lda RD+VThis
+        and #2
+        bne VWinX
+        lda PadH2
+        sta Temp4
+        ldx RD+VRow
+        lda RD+PadTop2
+        jsr Touch
+        bcc VWinX
+        lda #2
+VCatch  tay                     ; player with bit A has it
+        ldx RD+VKind
+        cpx #K_BAR
+        bne VCatNo
+        ora RD+VHold
+        sta WR+VHold
+        tya
+VCatNo  ldx RD+VThis
+        ora RD+VThis
+        sta WR+VThis
+        sta WR+HitBy
+        tya
+        pha
+        txa
+        bne VCatPts             ; the other one was first
+        lda RD+VKind
+        sta Pend
+        ldx RD+VRow
+        jsr Hit
+VCatPts pla
+        lsr
+        tax
+        jmp Credit
+VWinX   rts
+
+; the time of this note is over
+VClose  lda RD+VKind
+        beq VWinX
+        lda RD+VThis
+        bne VClosed
+        ldx RD+VRow             ; nobody was there
+        lda RD+VKind
+        sta Pend
+        cmp #K_BAR
+        bne VAway
+        lda Dist,x
+        bne VAwayB
+VAway   lda RD+VStep
+        ora #1
+        sta WR+VStep
+VAwayB  jsr Miss
+        lda #0
+        sta WR+VKind
+        rts
+VClosed ora RD+VGot
+        sta WR+VGot
+        lda #0
+        sta WR+VKind
+        rts
+
+VSettle lda RD+VStep            ; was there anything?
+        beq VSetR
+        ldy #5
+        jsr CallDg1
+        lda RD+Alive
+        beq VOver
+VSetR   rts
+VOver   jmp GameOver            ; both are out
 
 ; The wide block splits. Its parts are due 8, 12 (and 16) steps from now, one
 ; row up, one down (and one in the same row), or in the nearest free rows.
@@ -2474,8 +2791,9 @@ MisBar  cmp #K_BAR
         lda Dist,x              ; one long note costs energy only once
         beq MisRow
         lda Kind,x
+        beq MisBarZ             ; (gone already)
         bpl MisBarL
-        lda #0
+MisBarZ lda #0
         sta Pend
         rts
 MisBarL ora #FREE
@@ -2486,6 +2804,8 @@ MisBarL ora #FREE
 MisRow
 MisCnt  lda #0
         sta Pend
+        ldx RD+Two              ; each on their own: VSettle does the rest
+        bmi MisCntX
         sta Streak
         lda #1
         sta Mult
@@ -2503,7 +2823,7 @@ MisHard sbc #3
         bcc GameOver
 MisLive
         sta Meter
-        rts
+MisCntX rts
 
 GameOver
         jsr ClearRows
@@ -2521,21 +2841,29 @@ GameOver
         sta Dec0
         lda #60
         sta FlashM
-        ldx #0
-        lda RD+HiScore          ; new high score?
-        cmp Score
+        lda #0
+        sta SpTune              ; picks the tune of the final score
+        tax
+        jsr HiCheck
+        ldx RD+Two
+        bpl MisX
+        ldx #3
+; is the score at X a new high score?
+HiCheck lda RD+HiScore
+        cmp Score,x
         lda RD+HiScore+1
-        sbc Score+1
+        sbc Score+1,x
         lda RD+HiScore+2
-        sbc Score+2
-        bcs MisOld
-        ldx #2
-MisHi   lda Score,x
-        sta WR+HiScore,x
-        dex
-        bpl MisHi
-        ldx #1
-MisOld  stx SpTune              ; picks the tune of the final score
+        sbc Score+2,x
+        bcs MisX
+        lda Score,x
+        sta WR+HiScore
+        lda Score+1,x
+        sta WR+HiScore+1
+        lda Score+2,x
+        sta WR+HiScore+2
+        lda #1
+        sta SpTune
 MisX    rts
 
 ; --- the white ball after a hit ---------------------------------------
@@ -2765,6 +3093,12 @@ BkSong  lda RD+WaveB
         lda #3                  ; marching bass
         bne BkRow
 BkMult  ldx Mult                ; the better you play, the fuller it sounds
+        lda RD+Two
+        bpl BkMult1
+        cpx Mult+1
+        bcs BkMult1
+        ldx Mult+1
+BkMult1
         lda BeatRow-1,x
 BkRow
         asl
@@ -2867,56 +3201,19 @@ Snd1    sta Vol1
         sta AUDF1
 SndX    rts
 
-; The tempo goes one frame per beat at a time to where it should be: the
-; level's, a little quicker in each section, and a little slower or quicker
-; with the kind of balls. Never under a long note or an arc ball.
-Drift   lda BStep               ; just before a beat, and not in the closing bars
-        and #3
-        cmp #3
-        bne DriftX
-        lda BBar
-        cmp #8
-        bcs DriftX
-        lda Dec0                ; 0: a long note is sounding
-        beq DriftX
-        lda DiagD
-        cmp #$80
-        beq DriftOn
-        lda ArcMode
-        cmp #M_BOUNCE
-        beq DriftX
-DriftOn lda RD+WaveB
-        lsr
-        lsr
-        lsr
-        tax
-        ldy Level
-        lda WaveTmp,x
-        clc
-        adc TempoTab,y
-        clc
-        adc Sects
-        sec
-        sbc #1
-        cmp #BEAT_MIN
-        bcs Drift2
-        lda #BEAT_MIN
-Drift2 cmp RD+TempoB
-        beq DriftX
-        lda RD+TempoB
-        bcs DriftUp
-        sbc #0                  ; carry is clear: one less
-        bcs Drift3
-DriftUp adc #0                  ; carry is set: one more
-Drift3 sta WR+TempoB
-DriftX  rts
-
 Chord1  CHORD_SUB 1
 
 ; ======================================================================
 ; Balls that bounce away. The hardware ball shows them, one after another.
 ; ======================================================================
-Fliers  ldx #2
+Fliers  lda FlyX                ; none at all?
+        and FlyX+1
+        and FlyX+2
+        cmp #NONE
+        bne FliAny
+        ldx BlRow
+        bmi FliRts
+FliAny  ldx #2
 FliLp   lda FlyX,x
         cmp #NONE
         beq FliNo
@@ -2953,7 +3250,7 @@ FliTry  lda FlyX,x
         bne FliShow
         dey
         bne FliNext
-        rts
+FliRts  rts
 FliShow sta BlX
         stx FlyI
         lda FlyRow,x
@@ -2966,53 +3263,7 @@ FliShow sta BlX
         rts
 
 ; ======================================================================
-Colors  lda #0
-        sta COLUBK
-        ldx #COL_PAD
-        ldy Mult
-        lda WallTab-1,y
-        sta WallCol
-        lda FlashH
-        beq NoFlH
-        dec FlashH
-        ldx HitCol
-NoFlH   lda FlashM
-        beq NoFlM
-        dec FlashM
-NoFlM   lda RD+Two
-        beq ColOne
-        lda RD+HitBy            ; two players: who hit it flashes
-        beq ColP1
-        cpx #COL_PAD            ; flash over
-        beq ColP1
-        stx BlCol
-        ldx #COL_PAD
-        bne ColOne
-ColP1   lda #COL_PAD2
-        sta BlCol
-ColOne  stx COLUP0
-        lda #$1C                ; score
-        ldy Playing
-        bne ScFinal
-        ldy Timer
-        bne ScBlue
-        ldy Frame               ; title: the high score in red
-        bpl ScCol
-        lda #$4C
-        bne ScCol
-ScFinal cpy #S_FINAL            ; high score in red, level in blue
-        bne ScCard
-        ldy Frame
-        bmi ScBlue
-        lda #$4C
-        bne ScCol
-ScCard  cpy #S_CARD
-        bne ScCol
-ScBlue  lda #$9C
-ScCol   sta WR+ScoreCol
-        rts
 
-WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
 
 ; ======================================================================
 ; Tables for bank 1
@@ -3026,8 +3277,6 @@ PadTab  .byte 44,42,40,38,37,36,35,34,33,32   ; height of the paddle
         .byte 31,30,29,28,27,26,25,24,23,22,20,18,16,14
 PadPlus .byte 0,4,8,12                  ; more for each multiplier
 StepTab .byte 2,0,3,1           ; spreads the frames of a beat over its 4 steps
-; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
-WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1
 SectTab .byte 2,2,2,2,2,2,3,3,3,3
         .byte 3,3,3,3,3,3,3,3,3,3,3,3,3,3
 ; Half pixels moved after each frame of a step, for 7 to 15 frames a step
@@ -3126,7 +3375,7 @@ SP_LINES = 124                  ; lines for the two words
 SP_STRIP = 44                   ; lines for the paddle and blocks
 
 Splash  lda INTIM               ; (see the timer note in bank 0)
-        lda #218                ; the rest of the picture
+        lda #219                ; the rest of the picture
         sta TIM64T
         lda Playing
         beq SpTitle
@@ -3361,9 +3610,13 @@ SpEnd   lda INTIM
 ; Final score: draws SCORE and the six digits under it, a row a frame and
 ; 8 frames each. Every one has a note.
 FinEnd  rts
-Final   lda SpT                 ; 0 to 4 letters, 5 to 10 digits
-        cmp #11
-        bcs FinEnd
+Final   lda SpT                 ; 0 to 4 letters, 5 to 10 digits. Each on
+        cmp #11                 ; their own: twice six digits
+        bcc FinOn
+        bne FinEnd
+        bit RD+Two
+        bpl FinEnd
+FinOn
         ldx SpRow
         bne FinDraw
         ldy SpTune              ; its note
@@ -3382,11 +3635,17 @@ FinTune tya
         sta Vol0
         ldy SpT
         lda FinDec,y
-        sta Dec0
+        bne FinDecO
+        lda #1
+FinDecO sta Dec0
         ldx SpRow
 FinDraw cpx #5
-        bcs FinNext
+        bcc FinRowA
+        jmp FinNext
+FinRowA
         ldy SpT
+        bit RD+Two
+        bmi FinVs
         cpy #5
         bcs FinDig
         lda FinWord,y           ; letter: place in the font
@@ -3420,7 +3679,7 @@ FinRow1 clc
         adc #5                  ; second line of the picture (carry is set)
 FinTop  sta Temp2               ; row of the picture
         lda FinCol,y
-        tay
+FinPixG tay
 FinPix  asl Temp
         bcc FinNo
         lda FinByte,y
@@ -3433,6 +3692,48 @@ FinPix  asl Temp
 FinNo   iny
         lda Temp
         bne FinPix
+        beq FinNext
+FinVs   tya                     ; digit 0 to 5 above, 6 to 11 below
+        ldy #2
+        cmp #6
+        bcc FinVs1
+        sbc #6
+        ldy #5
+FinVs1  sta Temp2               ; place in the line
+        lsr
+        sta Temp
+        tya
+        sec
+        sbc Temp                ; the byte with this digit
+        tay
+        lda Temp2
+        lsr
+        lda Score,y
+        bcs FinVs2
+        lsr
+        lsr
+        lsr
+        lsr
+FinVs2  and #15
+        sta Temp
+        asl
+        asl
+        adc Temp
+        adc SpRow
+        tay
+        lda FinFont,y
+        sta Temp
+        ldy Temp2
+        lda FinCol+5,y
+        tay
+        lda SpT
+        cmp #6
+        txa
+        bcc FinVs3
+        adc #5                  ; (carry is set)
+FinVs3  sta Temp2
+        tya
+        jmp FinPixG
 FinNext inc SpRow
         lda SpRow
         cmp #8
@@ -3494,45 +3795,222 @@ SpTunes .byte 5,7,8,7,5,4,5,6,7,5       ; C E G E C A C D E C
         .byte 1,3,5,7,8,7,8,9,8,10      ; C E C E G E G A G C
         .byte 7,7,6,5,6,7,8,9,8,5       ; E E D C D E G A G C
 ; ======================================================================
-; The score display. In one frame, pick the six digits: Dig1-6 = place in
-; the font. In the next, work out the 5 rows of the picture.
+; The score display. The game picks the digits (Digs) once a step; they are
+; drawn straight from the font, two lines for each of the five rows.
+; Y = 0: pick, 1: final score, 2: draw, 3: draw the second player's score
 ; ======================================================================
         mac DIG_ROW             ; row {1} from the top
-        ldy Dig1
-        lda Font1L+{1},y
-        sta WR+ScR+4-{1}
-        ldy Dig2
-        lda Font2L+{1},y
-        ldy Dig3
-        ora Font2H+{1},y
-        sta WR+ScR+9-{1}
-        ldy Dig4
-        lda Font2H+{1},y
-        sta WR+ScR+14-{1}
-        ldy Dig5
-        lda Font1H+{1},y
-        ldy Dig6
-        ora Font1L+{1},y
-        sta WR+ScR+19-{1}
+        ldy #1
+.Line   sta WSYNC
+        ldx Draw1
+        lda Font1L+12*{1},x
+        sta PF1
+        ldx Draw1+1
+        lda Font2L+12*{1},x
+        ldx Draw1+2
+        ora Font2H+12*{1},x
+        sta PF2
+        ldx Draw1+3             ; right half
+        lda Font2H+12*{1},x
+        sta PF0
+        ldx Draw1+4
+        lda Font1H+12*{1},x
+        ldx Draw1+5
+        ora Font1L+12*{1},x
+        sta PF1                 ; cycle 54, the last moment
+        lda #0
+        sta PF2
+        sta PF0
+        dey
+        bpl .Line
         endm
 
-Digits  tya
-        beq DigOn
-        jmp Final
-DigOn   lda ScCnt
-        bne DigDraw
+Digits  dey
+        bpl DigNoP
         jmp DigPick
-DigDraw lda #0
-        sta ScCnt
-        DIG_ROW 0
+FinalJ  jmp Final
+DigNoP  beq FinalJ
+        dey
+        beq DigOne
+        dey
+        beq DigTwoJ
+        dey
+        bne *+5
+        jmp Colors
+        jmp Settle
+DigTwoJ jmp DigTwo
+DigOne                          ; this takes until the next line, always
+        lda #%10000000          ; beam on, paddle input still grounded
+        sta VBLANK
+.N      set 0
+        repeat 6
+        lda RD+Digs+.N
+        sta Draw1+.N
+.N      set .N+1
+        repend
+DigDraw DIG_ROW 0
         DIG_ROW 1
         DIG_ROW 2
         DIG_ROW 3
         DIG_ROW 4
+        sta WSYNC
+        lda #0
+        sta PF1
+        rts
+DigTwo                          ; the wall is on; it stays for three lines
+.N      set 0
+        repeat 3
+        lda Score+5-.N
+        and #15
+        sta Draw1+1+2*.N
+        lda Score+5-.N
+        lsr
+        lsr
+        lsr
+        lsr
+        sta Draw1+2*.N
+.N      set .N+1
+        repend
+        sta WSYNC
+        sta WSYNC
+        lda #0
+        sta PF0
+        sta PF1
+        sta PF2
+        sta CTRLPF
+        lda #COL_PAD2
+        sta COLUPF
+        jmp DigDraw
+
+; --- colours, once a frame. Y = 4 ------------------------------------
+Colors  lda #0
+        sta COLUBK
+        ldx #COL_PAD
+        ldy Mult
+        lda WallTab-1,y
+        sta WallCol
+        lda FlashH
+        beq NoFlH
+        dec FlashH
+        ldx HitCol
+NoFlH   lda FlashM
+        beq NoFlM
+        dec FlashM
+NoFlM   lda RD+Two
+        beq ColOne
+        bmi ColVs
+        lda RD+HitBy            ; two players: who hit it flashes
+        beq ColP1
+        cpx #COL_PAD            ; flash over
+        beq ColP1
+        stx BlCol
+        ldx #COL_PAD
+        bne ColOne
+ColP1   lda #COL_PAD2
+        sta BlCol
+ColOne  stx COLUP0
+        lda #$1C                ; score
+ColScr
+        ldy Playing
+        bne ScFinal
+        ldy Timer
+        bne ScBlue
+        ldy Frame               ; title: the high score in red
+        bpl ScCol
+        lda #$4C
+        bne ScCol
+ScFinal cpy #S_FINAL            ; high score in red, level in blue
+        bne ScCard
+        ldy Frame
+        bmi ScBlue
+        lda #$4C
+        bne ScCol
+ScCard  cpy #S_CARD
+        bne ScCol
+ScBlue  lda #$9C
+ScCol   sta WR+ScoreCol
+        rts
+ColVs   stx Temp                ; each on their own: both may flash
+        ldy Mult+1
+        lda WallTab-1,y
+        sta WR+WallCol2
+        ldy #COL_PAD2
+        lda RD+HitBy
+        and #2
+        beq ColVs2
+        cpx #COL_PAD
+        beq ColVs2
+        ldy Temp
+ColVs2  sty BlCol
+        lda RD+HitBy
+        lsr
+        bcs ColVs1
+        ldx #COL_PAD
+ColVs1  stx COLUP0
+        lda #COL_PAD            ; the first player's score
+        bne ColScr
+WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
+
+; Y = 5: the end of a step for two players, each on their own
+; who has to pay?
+Settle  lda #0
+        sta Temp3               ; 1 = someone did
+        ldx #1
+VSetLp  lda RD+Alive
+        and VBit,x
+        beq VSetNo
+        lda RD+VGot
+        and VBit,x
+        beq VSetMis
+        lda RD+Alive            ; has one. Did another get away?
+        cmp #3
+        bne VSetNo
+        lda RD+VStep
+        lsr
+        bcs VSetPay
+        bcc VSetNo
+VSetMis bit RD+VStep
+        bvs VSetPay
+        lda RD+VStep            ; no new note: let go of a long one?
+        and #2
+        beq VSetNo
+        lda RD+VHold
+        and VBit,x
+        beq VSetNo
+        eor RD+VHold
+        sta WR+VHold
+VSetPay jsr VPay
+VSetNo  dex
+        bpl VSetLp
+        lda Temp3
+        beq VSetX
+        inc Misses
+VSetX   rts
+VBit    .byte 1,2
+
+VPay    lda #1
+        sta Temp3
+        sta Mult,x
+        lda #0
+        sta Streak,x
+        ldy #2                  ; from level 21 on 3
+        lda Level
+        cmp #STARTS
+        bcc VPay2
+        iny
+VPay2   sty Temp
+        lda Meter,x
+        sec
+        sbc Temp
+        bcs VPayOk
+        lda RD+Alive            ; out for the rest of this song
+        eor VBit,x
+        sta WR+Alive
+        lda #0
+VPayOk  sta Meter,x
         rts
 
-DigPick lda #1
-        sta ScCnt
+DigPick
         ldy Playing
         beq DigTit
         cpy #S_CARD
@@ -3564,13 +4042,13 @@ DigHi   lda RD+HiScore+2
         lda RD+HiScore
         ldx #4
         bne Digit2
-DigCard lda #11*5               ; blank, "L", blank, level number, blank
-        sta Dig1
-        sta Dig3
-        sta Dig4
-        sta Dig6
-        lda #10*5
-        sta Dig2
+DigCard lda #11               ; blank, "L", blank, level number, blank
+        sta WR+Digs+0
+        sta WR+Digs+2
+        sta WR+Digs+3
+        sta WR+Digs+5
+        lda #10
+        sta WR+Digs+1
         ldx SongNo
         inx
         txa
@@ -3580,14 +4058,12 @@ DigTen  inx
         sbc #10
         bcs DigTen
         adc #10
-        tay
-        lda Five,y
-        sta Dig5
+        sta WR+Digs+4
         cpx #10
         bcs DigTenX
-        lda Five,x
+        txa
         beq DigTenX             ; no leading zero
-        sta Dig4
+        sta WR+Digs+3
 DigTenX rts
 
 Digit2  sta Temp
@@ -3595,47 +4071,39 @@ Digit2  sta Temp
         lsr
         lsr
         lsr
-        tay
-        lda Five,y
-        sta Dig1,x
+        sta WR+Digs,x
         lda Temp
         and #15
-        tay
-        lda Five,y
-        sta Dig2,x
+        sta WR+Digs+1,x
         rts
-Five    .byte 0,5,10,15,20,25,30,35,40,45
 
-; Digits 0-9, L and blank, 5 rows each, one table for each place
-; in the playfield bytes
+; Digits 0-9, L and blank: 5 rows of 12, top row first, one table for each
+; place in the playfield bytes
+        align 256
 Font1H
-        .byte $E0,$A0,$A0,$A0,$E0,$40,$C0,$40,$40,$E0
-        .byte $E0,$20,$E0,$80,$E0,$E0,$20,$E0,$20,$E0
-        .byte $A0,$A0,$E0,$20,$20,$E0,$80,$E0,$20,$E0
-        .byte $E0,$80,$E0,$A0,$E0,$E0,$20,$20,$20,$20
-        .byte $E0,$A0,$E0,$A0,$E0,$E0,$A0,$E0,$20,$E0
-        .byte $80,$80,$80,$80,$E0,$00,$00,$00,$00,$00
+        .byte $E0,$40,$E0,$E0,$A0,$E0,$E0,$E0,$E0,$E0,$80,$00
+        .byte $A0,$C0,$20,$20,$A0,$80,$80,$20,$A0,$A0,$80,$00
+        .byte $A0,$40,$E0,$E0,$E0,$E0,$E0,$20,$E0,$E0,$80,$00
+        .byte $A0,$40,$80,$20,$20,$20,$A0,$20,$A0,$20,$80,$00
+        .byte $E0,$E0,$E0,$E0,$20,$E0,$E0,$20,$E0,$E0,$E0,$00
 Font1L
-        .byte $0E,$0A,$0A,$0A,$0E,$04,$0C,$04,$04,$0E
-        .byte $0E,$02,$0E,$08,$0E,$0E,$02,$0E,$02,$0E
-        .byte $0A,$0A,$0E,$02,$02,$0E,$08,$0E,$02,$0E
-        .byte $0E,$08,$0E,$0A,$0E,$0E,$02,$02,$02,$02
-        .byte $0E,$0A,$0E,$0A,$0E,$0E,$0A,$0E,$02,$0E
-        .byte $08,$08,$08,$08,$0E,$00,$00,$00,$00,$00
+        .byte $0E,$04,$0E,$0E,$0A,$0E,$0E,$0E,$0E,$0E,$08,$00
+        .byte $0A,$0C,$02,$02,$0A,$08,$08,$02,$0A,$0A,$08,$00
+        .byte $0A,$04,$0E,$0E,$0E,$0E,$0E,$02,$0E,$0E,$08,$00
+        .byte $0A,$04,$08,$02,$02,$02,$0A,$02,$0A,$02,$08,$00
+        .byte $0E,$0E,$0E,$0E,$02,$0E,$0E,$02,$0E,$0E,$0E,$00
 Font2L
-        .byte $07,$05,$05,$05,$07,$02,$03,$02,$02,$07
-        .byte $07,$04,$07,$01,$07,$07,$04,$07,$04,$07
-        .byte $05,$05,$07,$04,$04,$07,$01,$07,$04,$07
-        .byte $07,$01,$07,$05,$07,$07,$04,$04,$04,$04
-        .byte $07,$05,$07,$05,$07,$07,$05,$07,$04,$07
-        .byte $01,$01,$01,$01,$07,$00,$00,$00,$00,$00
+        .byte $07,$02,$07,$07,$05,$07,$07,$07,$07,$07,$01,$00
+        .byte $05,$03,$04,$04,$05,$01,$01,$04,$05,$05,$01,$00
+        .byte $05,$02,$07,$07,$07,$07,$07,$04,$07,$07,$01,$00
+        .byte $05,$02,$01,$04,$04,$04,$05,$04,$05,$04,$01,$00
+        .byte $07,$07,$07,$07,$04,$07,$07,$04,$07,$07,$07,$00
 Font2H
-        .byte $70,$50,$50,$50,$70,$20,$30,$20,$20,$70
-        .byte $70,$40,$70,$10,$70,$70,$40,$70,$40,$70
-        .byte $50,$50,$70,$40,$40,$70,$10,$70,$40,$70
-        .byte $70,$10,$70,$50,$70,$70,$40,$40,$40,$40
-        .byte $70,$50,$70,$50,$70,$70,$50,$70,$40,$70
-        .byte $10,$10,$10,$10,$70,$00,$00,$00,$00,$00
+        .byte $70,$20,$70,$70,$50,$70,$70,$70,$70,$70,$10,$00
+        .byte $50,$30,$40,$40,$50,$10,$10,$40,$50,$50,$10,$00
+        .byte $50,$20,$70,$70,$70,$70,$70,$40,$70,$70,$10,$00
+        .byte $50,$20,$10,$40,$40,$40,$50,$40,$50,$40,$10,$00
+        .byte $70,$70,$70,$70,$40,$70,$70,$40,$70,$70,$70,$00
 
 ; final score: 0 to 9, S, C, O, R, E
 FinFont
@@ -3699,24 +4167,66 @@ SpMask
 ; Composer: runs once a step, LEAD steps ahead of the backing track
 ; ======================================================================
 Cmp3    lda Phase
+        bmi CmpLate
+        ldx RD+Two              ; each on their own: a frame later
+        bpl Cmp3On
+        sec
+        sbc #1
+Cmp3On  cmp #4
+        bne Cmp3No4
+        jmp Drift
+Cmp3No4
         cmp #2
-        bcc Compose
-        bne Extra
-        jmp Late
+        bcs Cmp3Ge2
+        jmp Compose
+Cmp3Ge2 bne Extra
+CmpLate jmp Late
 ; Two players: single blocks off the beat, in the half of the field that
 ; the last note is not in, so that each player has something to do. Takes
 ; a free row whose note is in the chord.
 Extra   lda Sects
-        bmi ExtraX
+        bmi ExtraY
         bne ExtraOn
         lda CBar                ; not when the song is about to close
         cmp #7
-        bcs ExtraX
+        bcs ExtraY
 ExtraOn lda RD+WaveC
         cmp #W_CHORD*8
-        beq ExtraX
+        beq ExtraY
         ldx Level
-        lda CStep               ; one step ahead already
+        lda RD+Two
+        bpl ExtraCo
+; Each on their own: now and then a block that is due together with the
+; note that was launched just now, so that both players are needed.
+        lda RD+Alive
+        cmp #3
+        bne ExtraY
+        lda RD+VFull            ; no time to draw many more
+        cmp #5
+        bcs ExtraY
+        ldy Note
+        lda Kind,y
+        beq ExtraY
+        lda Dist,y
+        cmp #LEAD
+        bne ExtraY
+        lda CStep
+        cpx #9
+        bcs ExtraV              ; from level 10 on any step, below on a beat,
+        cpx #3
+        bcs ExtraV2
+        and #15                 ; at first only the first one of a bar
+        bpl ExtraV1
+ExtraV2 and #7
+ExtraV1 cmp #1
+        bne ExtraY
+        beq ExtraAd
+ExtraV  jsr RandAny
+        and #1
+        bne ExtraY
+        beq ExtraAd
+ExtraY  rts
+ExtraCo lda CStep               ; one step ahead already
         cpx #4                  ; from level 5 twice as often
         bcs ExtraM
         and #7
@@ -3724,7 +4234,7 @@ ExtraOn lda RD+WaveC
 ExtraM  and #3
 ExtraC  cmp #3
         bne ExtraX
-        lda Prog
+ExtraAd lda Prog
         ldx CBar
         jsr Chord3
         lda ChordBit,y
@@ -3762,6 +4272,65 @@ ExtraNo ldy Temp3
         dey
         bpl ExtraLp
         rts
+
+; The tempo goes one frame per beat at a time to where it should be: the
+; level's, a little quicker in each section, and a little slower or quicker
+; with the kind of balls. Never under a long note or an arc ball.
+Drift   ldy #0                  ; for the pairs: how crowded is it?
+        ldx #ROWS-1
+DrfCnt  lda Kind,x
+        beq DrfFree
+        iny
+DrfFree dex
+        bpl DrfCnt
+        tya
+        sta WR+VFull
+        lda BStep               ; just before a beat, and not in the closing bars
+        and #3
+        cmp #3
+        bne DriftX
+        lda BBar
+        cmp #8
+        bcs DriftX
+        lda Dec0                ; 0: a long note is sounding
+        beq DriftX
+        lda DiagD
+        cmp #$80
+        beq DriftOn
+        lda ArcMode
+        cmp #M_BOUNCE
+        beq DriftX
+DriftOn lda RD+WaveB
+        lsr
+        lsr
+        lsr
+        tax
+        ldy Level
+        lda WaveTmp,x
+        clc
+        adc Tempo3,y
+        clc
+        adc Sects
+        sec
+        sbc #1
+        cmp #BEAT_MIN
+        bcs Drift2
+        lda #BEAT_MIN
+Drift2 cmp RD+TempoB
+        beq DriftX
+        lda RD+TempoB
+        bcs DriftUp
+        sbc #0                  ; carry is clear: one less
+        bcs Drift3
+DriftUp adc #0                  ; carry is set: one more
+Drift3 sta WR+TempoB
+DriftX  rts
+
+; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
+WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1
+Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
+        .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
+
 RandAny lda Rand                ; good enough, and quick
         eor Frame
         eor SeedB
@@ -4047,11 +4616,15 @@ Late    lda RD+WaveQ
         sta WR+WaveQ
         lda CBar
         bne LateWav
-        ldx #3                  ; new section every 8 bars: two new bars, A
-SeedLp  jsr RandMain            ; and B, and a new chord progression
-        sta SeedA,x
-        dex
-        bpl SeedLp
+        jsr RandMain            ; new section every 8 bars: two new bars, A
+        sta SeedA               ; and B, and a new chord progression
+        eor Frame
+        sta SeedB+1
+        jsr RandMain
+        sta SeedA+1
+        eor SeedB+1
+        sta SeedB
+        eor Rand
         and #3
         sta Prog
         lda SeedA
@@ -4435,7 +5008,7 @@ Field2  sta WSYNC               ; line 1 of the top wall
         MASK_PTR K2Top,MaskOn
         lda RD+PadTop2
         clc
-        adc PadH
+        adc PadH2
         MASK_PTR K2End,MaskOff
         sta WSYNC
         lda DiagY               ; white ball, or a short note, or nothing
