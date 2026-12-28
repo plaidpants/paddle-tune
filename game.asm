@@ -191,7 +191,8 @@ MidQ      = ScOfs+11    ; a chord to launch on the next frame: row, or NONE;
 WaveQ     = ScOfs+12    ; not 0: pick a wave on the next frame
 Style     = ScOfs+13    ; this song's groove, see bank 6
 EndTyp    = ScOfs+14
-BtnOld    = ScOfs+15    ; button in the last frame
+BtnOld    = ScOfs+15    ; paddle buttons, first and second player: bits 7 and 6
+                        ; just pressed, 5 and 4 up now, bit 0: the port
 HiScore   = ScOfs+16    ; 3 bytes, decimal, low byte first
 Digs      = ScOfs+19    ; score display: the six digits
 Two       = Digs+6      ; not 0: two players; bit 7: each on their own
@@ -223,6 +224,7 @@ Alive     = Digs+22     ; who is still in
 WallCol2  = Digs+23
 Batch     = HiScore+2     ; music rating: four digits that all 30 songs come
 Batch2    = WallCol2      ; from
+SelOld    = VRow          ; and SELECT in the last frame
 VBusy     = Digs+24     ; frame 3 of the step: the composer needs it
 VFull     = Digs+25     ; how many rows are in use
 Rob2      = Digs+26
@@ -510,8 +512,58 @@ MainLoop
         lda #2
         sta WSYNC
         sta VSYNC
+; Paddles work in either port. On the title, on the final score and in the demo
+; the port where a button is pressed becomes the one that counts. (These lines
+; are free, so this takes no time from the game.)
+        lda SWCHA
+        sta Temp
+        lda RD+BtnOld
+        and #1
+        tax
+        lda Playing
+        beq BtnAny
+        cmp #S_FINAL
+        beq BtnAny
+        bit RD+Comp
+        bpl BtnPort
+BtnAny  lda Temp
+        cmp #$C0                ; both up on the left?
+        ldx #0
+        bcc BtnPort
+        and #$0C
+        cmp #$0C
+        bne BtnRgt
+        lda RD+BtnOld           ; none at all: as it was
+        and #1
+        tax
+        bpl BtnPort
+BtnRgt  inx
+BtnPort sta WSYNC
+        lda Temp                ; bits 7 and 6: left port, 3 and 2: right
+        cpx #0
+        beq BtnLft
+        asl
+        asl
+        asl
+        asl
+BtnLft  sta Temp
+        lda RD+BtnOld           ; was it up before, and down now?
+        asl
+        asl
+        sta Temp2
+        eor Temp
+        and Temp2
+        and #$C0
+        sta Temp4
+        lda Temp
+        lsr
+        lsr
+        and #$30
+        ora Temp4
+        stx Temp2
+        ora Temp2
         sta WSYNC
-        sta WSYNC
+        sta WR+BtnOld
         lda #0
         sta WSYNC
         sta VSYNC
@@ -1618,20 +1670,20 @@ ReadInput
         lsr
         bcs NoReset
         jsr NewGame
-NoReset lda SWCHA               ; bit 7 low = first paddle's button,
-        and #$C0                ; bit 6 low = the second one's
-        if RATE
+NoReset lda RD+BtnOld           ; bit 7: first paddle's button, 6: the second
+        and #$C0                ; one's; read in bank 0, see BtnAny
         sta Temp3
-        lda SWCHB               ; and bit 1 low = SELECT
+        if RATE
+        lda SWCHB               ; and bit 1 = SELECT, just pressed
         and #2
-        ora Temp3
-        endif
         tax
-        eor RD+BtnOld           ; was it up before, and down now?
-        and RD+BtnOld
+        eor RD+SelOld
+        and RD+SelOld
+        ora Temp3
         sta Temp3
         txa
-        sta WR+BtnOld
+        sta WR+SelOld
+        endif
         lda Playing
         beq InTitle
         if RATE = 0
@@ -7210,10 +7262,12 @@ LoudV   .byte 43,35,31,31,35,39,43,51
         endm
 
 ; Two players: missile 0 and the ball are the paddles. Where one is in front of
-; the other they take turns, two lines each: the ball (it is in front) is off
-; in every other pair of lines that missile 0 is in. PadGfx: $FF, does that.
+; the other they take turns, four lines each: the ball (it is in front) is off
+; where missile 0 is while PadGfx is $FF. It changes three times in each row and
+; once at its start, by Temp5: lines 3 to 6, 7 to 10, 11 to 14, and 15 to 2 of
+; the next row. (Lines 0 to 2 and 3 to 4 can only be alike, see below.)
 ; One player: the ball is the paddle, and missile 0 a third white block or a
-; short note. PadGfx: 0.
+; short note. PadGfx and Temp5: 0.
 Field2  sta WSYNC               ; line 1 of the top wall
         lda RD+Two
         bne FldTwo
@@ -7249,6 +7303,11 @@ FldTwo  lda PadTop
 FldPads ldx #%00100100          ; the ball 4 pixels wide, in front of the notes
         sta WSYNC
         sta PadGfx
+        sta Temp5
+        lda RD+BtnOld           ; which port
+        and #1
+        asl
+        sta Temp4
         lda RD+P0G
         asl
         tay
@@ -7282,12 +7341,19 @@ FldPads ldx #%00100100          ; the ball 4 pixels wide, in front of the notes
         ldx #ROWS
         stx Row
         lda #0
+        sec
         jmp Row2
 
 ; Y = line, X = row. 16 lines per row:
 ;   0 set up, 1 place player 1, 2 paddles, 3 place missile 1, 4 move,
 ;   5-15 balls
-        align 256
+EndTab3
+Y       set ROWS-1
+        repeat ROWS
+        .byte Y*ROW_H+ROW_H
+Y       set Y-1
+        repend
+Pics    dc.w MaskBal,MP_UP32+32,MP_UP21+21,MP_UP11+11,MP_SIDE,MP_DOWN11,MP_DOWN21,MP_DOWN32,MP_DOWN0,MP_DOWN8,MP_UP8+32
 Row2    sta WSYNC               ; --- line 0; A = white ball
         ldx #0
         stx GRP1
@@ -7310,29 +7376,31 @@ Row2Ok  stx Row
         sta COLUP1
         lda RD+ShL,x
         sta Shp
-        lda INPT1
+        lda INPT1               ; (no time to ask which port; one without
+        ora INPT3               ; paddles always reads 0)
         bmi F2a
         sty WR+PadRaw2
 F2a     lda RD+PosP,x
         sta HMP1
-        and #15
-        sec
+        and #15                 ; carry is set
         sta WSYNC               ; --- line 1
 Place2P sbc #1
         bne Place2P
         sta RESP1
         sta WSYNC               ; --- line 2
         lda INPT0
+        ora INPT2
         bmi F2b
         sty PadRaw
-F2b     iny
+F2b     lda PadGfx
+        eor Temp5
+        sta PadGfx
+        iny
         iny
         lda (K1Top),y
         and (K1End),y
         sta ENAM0
-        and PadGfx
-        eor #$FF
-        and (K2Top),y
+        lda (K2Top),y
         and (K2End),y
         sta ENABL
         lda (KBall),y
@@ -7364,8 +7432,9 @@ Place2M sbc #1
         lda (KBall),y
 Ball2   sta WSYNC               ; --- lines 5, 9, 13: first paddle
         stx ENAM1
-        sta GRP0
-        lda INPT0
+        ldx Temp4               ; 0: left port, 2: right port
+Ball2a  sta GRP0
+        lda INPT0,x
         bmi F2c
         sty PadRaw
 F2c     iny
@@ -7381,12 +7450,14 @@ F2c     iny
         sta ENABL
         lda (KBall),y
         sta WSYNC               ; --- lines 6, 10, 14: second paddle
-        stx ENAM1
         sta GRP0
-        lda INPT1
+        lda INPT1,x
         bmi F2d
         sty WR+PadRaw2
-F2d     iny
+F2d     lda PadGfx
+        eor Temp5
+        sta PadGfx
+        iny
         lda (Shp),y
         sta GRP1
         lda (K1Top),y
@@ -7399,9 +7470,8 @@ F2d     iny
         sta ENABL
         lda (KBall),y
         sta WSYNC               ; --- lines 7, 11, 15
-        stx ENAM1
         sta GRP0
-        lda INPT0
+        lda INPT0,x
         bmi F2e
         sty PadRaw
 F2e     iny
@@ -7410,7 +7480,9 @@ F2e     iny
         lda (K1Top),y
         and (K1End),y
         sta ENAM0
-        lda (K2Top),y
+        and PadGfx
+        eor #$FF
+        and (K2Top),y
         and (K2End),y
         sta ENABL
         lda (KBall),y
@@ -7418,9 +7490,8 @@ F2e     iny
         bne Ball2b
         jmp Row2
 Ball2b  sta WSYNC               ; --- lines 8, 12
-        stx ENAM1
         sta GRP0
-        lda INPT1
+        lda INPT1,x
         bmi F2f
         sty WR+PadRaw2
 F2f     iny
@@ -7429,20 +7500,17 @@ F2f     iny
         lda (K1Top),y
         and (K1End),y
         sta ENAM0
-        lda (K2Top),y
+        and PadGfx
+        eor #$FF
+        and (K2Top),y
         and (K2End),y
         sta ENABL
         lda (KBall),y
-        jmp Ball2
+        sta WSYNC
+        jmp Ball2a
         if >Row2 != >Ball2
         echo "WARNING: the kernel's position loops cross a page"
         endif
-EndTab3
-Y       set ROWS-1
-        repeat ROWS
-        .byte Y*ROW_H+ROW_H
-Y       set Y-1
-        repend
 ; Masks: what (K..),y reads. Zeros, a ball, zeros, 176 ones, zeros.
 Masks   ds HIDDEN,0
 MaskBal ds BLOCK_H,%11000000
@@ -7488,7 +7556,6 @@ MP_UP8    ds 11,%00110000
         ds 11,%11000000
         ds 133,0
 
-Pics    dc.w MaskBal,MP_UP32+32,MP_UP21+21,MP_UP11+11,MP_SIDE,MP_DOWN11,MP_DOWN21,MP_DOWN32,MP_DOWN0,MP_DOWN8,MP_UP8+32
 ; Shapes, 11 lines each. 0 to 8: that many columns, from the left. They sit
 ; so that a row's pointer, 5 to 165 bytes further down, is in the same page.
         align 256

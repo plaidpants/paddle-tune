@@ -12,7 +12,9 @@ one you hit plays a note. The game composes a new song each time and launches th
 | ![Two players, a score each](screenshots/two-players.png) | ![Two-color level](screenshots/two-colors.png) |
 
 ## Controls
-Paddle controllers in the left port. In Stella, open `game.bin`; it detects the paddles by itself.
+Plug the paddles into either port. The game follows the pair whose button is pressed on the title screen (also on the
+final score or in the demo), so with paddles in both ports the ones that start the game play it; there
+are never more than two players. In Stella, open `game.bin`; it detects the paddles by itself.
 
 | What | Console | Stella |
 |---|---|---|
@@ -36,6 +38,7 @@ The game has only been tried in Stella so far, not on a console.
 - Player 1 (white): the mouse, right for up and left for down, or the left and right arrow keys.
 - Player 2 (yellow, or blue for the computer): the up and down arrow keys.
 - `stella -lc PADDLES_IAXDR game.bin` makes player 1's paddle follow up and down mouse movement.
+- `stella -lc Joystick -rc Paddles -ma 23 game.bin` tries the paddles in the right port.
 - `stella -ma 01 game.bin` gives the second paddle to vertical mouse movement and
   the right button instead.
 
@@ -105,7 +108,7 @@ multiplier adds 4 lines; a miss takes them away.
 
 **Two players, a score each:** player 1 (white) has the top score and
 life bar, player 2 the bottom ones. Both paddles are equally thick. They stand in the same
-place and are as wide as the single one; where they overlap they share the lines, two each in turn. Both have to catch every note, and each is judged alone.
+place and are as wide as the single one; where they overlap they share the lines, four each in turn. Both have to catch every note, and each is judged alone.
 Now and then two notes arrive at the same time: catch one each. If one of the two
 gets away, both pay. A player whose life bar is used up is out until the end of the
 song, and no more pairs are launched. If the other one reaches the end, both play the
