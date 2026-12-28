@@ -138,6 +138,12 @@ earns 100 more. Levels get
 harder up to level 24. The aim: ordinary players reach level 10, experienced ones
 level 20. Energy is full again at the start of each level.
 
+**Form:** a song is a verse and a chorus, four bars each, played twice; from level 7 on three
+times, and there the third verse is a bridge with its own tune and a related groove. The verses
+share a tune. The chorus has its own tune and chords, starts on the first beat and comes back
+the same each time, but for a note or two when a block is still in the way. The last bar of a
+verse is plain and leads into the chorus with a longer drum fill (`Late`, `NewWave` in `game.asm`).
+
 **Waves:** every four bars the kind of ball changes. `WaveTab` in `game.asm`
 lists the waves of levels 1 to 10; from level 11 they are picked at random.
 
@@ -171,21 +177,22 @@ The tune changes parts only when there is time to get there with the paddle.
 **Grooves:** ten, in turn: pop, samba, disco, waltz, habanera, bossa, slow 12/8, house,
 ballad 12/8 and dembow. Waltz and the two in 12/8 have 12 steps in a bar instead of 16. Each groove
 also decides on which steps the blocks may land, so the tune is syncopated the same way.
-Every other section of a song changes to a related groove, and every fourth bar ends in a
-fill. The beats, scales and keyboards were picked from ratings of 60 songs. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
+The bridge changes to a related groove, and every fourth bar ends in a fill. The beats, scales and keyboards were picked from ratings of 60 songs. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
 makes the tables in `game.asm`.
 
-**Loud and soft:** each bar is loud, medium, soft or very soft (`LoudTab`, `LoudV`). Sections
-take turns: soft ones that grow louder towards their end, then loud ones with a softer bar
-here and there as an echo. In soft bars the drums and the bass are softer too and the beat is
-thinner, but for the fills. The first beat of a bar is a little louder than the rest. The
-count-in, the ending and the all-drum levels stay loud.
+**Loud and soft** follow the form. After a chorus the music gets softer over the first bar, stays
+soft in the verse, and grows over its last two bars into the chorus, which is loud. A bridge is
+the softest part. Notes change every half bar in small steps (`LoudV`), drums and bass in three
+(`LoudTab`). The verse has a thin beat and pairs instead of the longest runs, the chorus a full
+beat. The first beat of a bar is a little louder than the rest. The count-in, the ending and the
+all-drum levels stay loud.
 
-**Slurs and slides** (`XNote`, and `SndNote` in `Sound`): in soft bars notes ring longer, and when one
-comes while the last still sounds, the pitch glides over instead of starting anew. It does so only
-between notes of the same wave form that lie close together. Long notes start a little low and slide
-up into their pitch. Bending blocks glide in any bar. To switch
-all of it off, put `ldy #0` in place of `tay` after the label `SlurSet`.
+**Slurs and slides** (`XNote`, and `SndNote` in `Sound`): in the soft part of a
+verse notes ring longer, and now and then one glides over from the last instead of starting anew:
+only off the beat, never two in a row, and only between notes of the same wave form that lie close
+together. In a chorus a long note on the first beat of a bar starts a little low and slides up.
+Bending blocks glide in any bar. To switch all of it off, put `lda #0` in place of `tya` after
+the label `SlurSt2`.
 
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the

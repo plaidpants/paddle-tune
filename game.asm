@@ -1541,7 +1541,7 @@ JudgeOk lda RD+LateR
 JudgeWh lda INTIM               ; two hits in one frame may leave no time: then
         cmp #8                  ; the sound stays as it is until the next frame
         bcs SndTime
-        cmp #3                  ; hardly any: nothing else either
+        cmp #5                  ; hardly any: nothing else either
         bcs SndSkip
 SndNone jmp GameX
 SndTime cmp #60
@@ -2045,6 +2045,9 @@ Judge   lda Pend
         bne JudgeOn             ; is full
         lda Phase
         beq JudgeX2
+        lda INTIM               ; and not when the composer took long
+        cmp #16
+        bcc JudgeX2
 JudgeOn ldx PendRow
         lda #0
         sta WR+HitBy
@@ -2537,6 +2540,9 @@ LateP1  txa
         ora RD+ArpM
         sta WR+ArpM
         lda #12*4+3
+        bit RD+GrvNow
+        bpl *+4
+        lda #8*4+3
         sta Vol0
         bne LateDec
 LateNew jsr PlayNote
@@ -2638,10 +2644,10 @@ BkLen   cmp BStep
         sta BBar
         and #3
         bne BkBar
-        lda BBar
-        bne BkBar
         lda Prog
         sta BProg
+        lda BBar
+        bne BkBar
         lda Sects
         bpl BkBar
         lda #8                  ; the closing bars
@@ -2771,7 +2777,7 @@ BkNote1 sta Bass
         lda #7*4+3
         bit RD+GrvNow
         bpl *+4
-        lda #4*4+3
+        lda #5*4+3
         sta Vol1
         lda Drum1               ; under a drum it stays silent until that ends
         bne BkX
@@ -2866,9 +2872,18 @@ SndBack ldx Drum1
         lsr
         bpl SndSoft             ; always
 SndFull bit RD+GrvNow           ; soft parts: half
-        bpl SndSoft
+        bpl SndMed
         and #$0F
         lsr
+SndMed  bvc SndSoft
+        bmi SndSoft
+        and #$0F                ; in between: three quarters
+        sta Temp
+        lsr
+        lsr
+        eor #$FF
+        sec
+        adc Temp
 SndSoft sta AUDV1
         lda DrCV,x
         lsr
@@ -4417,12 +4432,22 @@ NewCell jsr RandBar             ; pick a rhythm cell from the wave's 8
         ora RD+WaveC
         tax
         lda CellPick,x
-        ldx Sects               ; the last bar before the end is plain
+        ldx CBar                ; the bar that leads to the chorus is plain,
+        cpx #3                  ; and so is the last one before the end
+        beq CellOne
+        bcs CellCho
+        cmp #C_RUN3             ; a verse has fewer notes
+        beq CellRun
+        cmp #C_RUN4
+        bne CellSet
+CellRun lda #C_RUN2
+        bne CellSet
+CellCho ldx Sects
         bne CellSet
         ldx CBar
         cpx #7
         bne CellSet
-        lda #C_ONE
+CellOne lda #C_ONE
 CellSet tax
         lda Cell2,x
         sta Event2
@@ -4643,13 +4668,38 @@ CmpLen  cmp CStep
 CmpX    rts
 
 Late    lda RD+WaveQ
-        beq LateMid
+        bne *+5
+        jmp LateMid
         lda #0
         sta WR+WaveQ
+; A song is a verse and a chorus of 4 bars each, 2 or 3 times. Each has its two
+; bars, A and B, and its chord progression, which all come from the song's code.
+; So the chorus comes back as it was, with the same kind of blocks. From level
+; 7 on the third verse is a bridge, with a tune and a groove of its own.
+        ldx #1                  ; the chorus
         lda CBar
-        bne LateWav
-        jsr RandMain            ; new section every 8 bars: two new bars, A
-        sta SeedA               ; and B, and a new chord progression
+        bne LatKey
+        dex                     ; a verse
+        ldy Level
+        cpy #6
+        bcc LatKey
+        ldy Sects
+        dey
+        bne LatKey
+        ldx #2                  ; the bridge
+LatKey  stx Shp
+        lda RD+SongSd
+        eor KeyLo,x
+        sta Rand
+        lda RD+SongSd+1
+        eor SongNo
+        eor KeyHi,x
+        sta Rand+1
+        ora Rand
+        bne *+4
+        dec Rand
+        jsr RandMain
+        sta SeedA
         eor SongNo
         sta SeedB+1
         jsr RandMain
@@ -4658,12 +4708,8 @@ Late    lda RD+WaveQ
         sta SeedB
         eor Rand
         and #3
-        sta Prog
-        lda Sects               ; the groove changes with every section
-        and #1
-        asl
-        asl
-        ora Prog
+        ldx Shp
+        ora KeyGrv,x
         sta Prog
         lda SeedA
         ora #1
@@ -4671,8 +4717,22 @@ Late    lda RD+WaveQ
         lda SeedB
         ora #1
         sta SeedB
-LateWav jsr NewWave
-        cmp #W_CHORD*8          ; chords: a rest first, and the paddle grows
+        jsr NewWave
+        ldx Shp
+        dex
+        bne LateWav
+        ldy ArcQ                ; the chorus starts on the first beat, and
+        bne LateWav             ; always from the same row
+        sty Event2
+        ldy #7
+        sty Note
+        sty Tight
+        ldy Wait
+        cpy #5
+        bcs LateWav
+        ldy #1
+        sty Wait
+LateWav cmp #W_CHORD*8          ; chords: a rest first, and the paddle grows
         bne LateMid             ; at once, so you see them coming
         lda Wait
         clc
@@ -4773,6 +4833,9 @@ FrmNo   ldy Temp3
         jsr Own
         lda Kind,x
         jmp LateOne
+KeyLo   .byte 0,$E7,$3E         ; verse, chorus, bridge
+KeyHi   .byte 0,$39,$71
+KeyGrv  .byte 0,0,4             ; 4: the related groove
 Forms   .byte 0,1,2,3, 3,2,1,0, 0,2,1,3, 3,1,2,0
         .byte 1,0,2,3, 2,3,1,0, 1,3,2,0, 2,0,1,3
 
@@ -5174,27 +5237,42 @@ DrumGrp .byte 0,3,2,3,1,3,2,3
 DrumG3  .byte 0,3,2,1,3,2       ; three steps to a beat
 Chord3a CHORD_SUB 3
 
-; --- pick the next wave: from the level's list, or on the last level
-;     any but the two easiest -----------------------------------------
-NewWave lda Level
+; --- pick the wave for part Shp of the song: from the level's list, or by the
+;     song's code. WaveN = 0: the first verse. A = the wave * 8 ----------
+NewWave ldx Shp
+        lda WavePl,x
+        bne WaveNth
+        lda RD+WaveN            ; first verse: 0, the others: 2
+        ldy #2
+        sty WR+WaveN
+WaveNth sta Shp+1
+        lda Level
         cmp #LISTED
         bcc WaveLst
+        lda Rand                ; (not the same for every verse)
+        eor Shp+1
+        sta Rand
         jsr RandMain
-        and #15
+        ldx Shp
+        dex
+        bne WaveVer
+        and #3                  ; the chorus: one with many notes
+        tax
+        lda WaveCho,x
+        bne WaveSet             ; always
+WaveVer and #15
         cmp #WAVES-2
         bcc WaveAny
         sbc #WAVES-2
 WaveAny clc
         adc #2
-        bcc WaveSet
+        bcc WaveSet             ; always
+WaveCho .byte W_RUNS,W_FORM,W_DIAG,W_FAST
+WavePl  .byte 0,1,3
 WaveLst asl
         asl
-        asl
-        adc RD+WaveN
+        adc Shp+1
         tax
-        lda RD+WaveN
-        adc #1
-        sta WR+WaveN
         lda WaveTab,x
 WaveSet bit RD+DrumL            ; drums: no long notes, no chords
         bvc WaveSe1
@@ -5355,17 +5433,18 @@ CellPick
         .byte C_SPL2,C_SPL3,C_SPL2,C_SPL3,C_SPL2,C_SPL3,C_ONE,C_SPL3
         .byte C_ONE,C_TWO,C_RUN2,C_BAR,C_MARCH,C_DIAG,C_RUN3,C_SPL2
         .byte C_TWO,C_RUN3,C_DIVE,C_FAST,C_FORM,C_MARCH2,C_ARC,C_SPL3
-; The waves of each level, 4 or 6 of them. The last level picks its own.
-WaveTab .byte W_CALM,W_LONG,W_ONES,W_MARCH,0,0,0,0
-        .byte W_ONES,W_MARCH,W_DIAG,W_LONG,0,0,0,0
-        .byte W_ONES,W_FORM,W_LONG,W_RUNS,0,0,0,0
-        .byte W_MARCH,W_SPLIT,W_DIAG,W_MIX1,0,0,0,0
-        .byte W_RUNS,W_ARC,W_CHORD,W_MIX1,0,0,0,0
-        .byte W_LONG,W_DIVE,W_SPLIT,W_MIX1,0,0,0,0
-        .byte W_MARCH,W_CHORD,W_ARC,W_FORM,W_RUNS,W_MIX1,0,0
-        .byte W_DIAG,W_FAST,W_SPLIT,W_LONG,W_CHORD,W_MIX1,0,0
-        .byte W_DIVE,W_ARC,W_FORM,W_CHORD,W_MARCH,W_MIX2,0,0
-        .byte W_FAST,W_SPLIT,W_RUNS,W_CHORD,W_DIAG,W_MIX2,0,0
+; The waves of each level: first verse, chorus, the other verse, bridge. The
+; levels after these take any.
+WaveTab .byte W_CALM,W_ONES,W_LONG,0
+        .byte W_ONES,W_MARCH,W_LONG,0
+        .byte W_LONG,W_RUNS,W_FORM,0
+        .byte W_SPLIT,W_DIAG,W_MIX1,0
+        .byte W_ARC,W_RUNS,W_MIX1,0
+        .byte W_DIVE,W_FORM,W_SPLIT,0
+        .byte W_ARC,W_DIAG,W_CHORD,W_MARCH
+        .byte W_FAST,W_RUNS,W_SPLIT,W_LONG
+        .byte W_ARC,W_FORM,W_LONG,W_CHORD
+        .byte W_SPLIT,W_FAST,W_DIAG,W_CHORD
 
 ; what they become in a two-colour level
 WaveCol .byte W_ONES,W_ONES,W_RUNS,W_RUNS,W_FAST,W_MARCH,W_FAST,W_DIVE
@@ -6851,17 +6930,24 @@ XNote   sta WR+Drum0
         lda Vol0                ; is the last one still there?
         cmp #8
         bcc SlurNo
-        bit RD+GrvNow
-        bmi SlurCk
         lda Kind,x
         and #15
         cmp #K_BAR
+        beq SlurCk
+        bit RD+GrvNow           ; other notes: only in soft parts, off the
+        bpl SlurOff             ; beat, and never two in a row (bit 5)
+        lda BStep
+        and #3
+        beq SlurOff
+        lda RD+ArpI
+        and #$20
         bne SlurOff
 SlurCk  lda RD+Drum0            ; in the same voice?
         eor RD+ArpI
         and #$C0
         bne SlurNo
         lda RD+ArpI             ; and not too far away
+        and #$DF
         sec
         sbc RD+Drum0
         beq SlurOff             ; (the same note again: hit it anew)
@@ -6870,11 +6956,19 @@ SlurCk  lda RD+Drum0            ; in the same voice?
         cmp #17
         bcs SlurNo
         sbc #8-1                ; carry is clear
-        jmp SlurSet
+        tay
+        lda RD+Drum0
+        ora #$20
+        bne SlurSt2             ; always
 SlurNo  lda Kind,x
         and #15
         cmp #K_BAR
         bne SlurOff
+        lda BStep               ; and only on the first beat, in loud parts
+        cmp #4
+        bcs SlurOff
+        bit RD+GrvNow
+        bmi SlurOff
         lda RD+Drum0
         and #31
         cmp #29                 ; (no lower pitch than 31)
@@ -6884,20 +6978,27 @@ SlurNo  lda Kind,x
 SlurOff lda #0
 SlurSet tay
         lda RD+Drum0
-        sta WR+ArpI
+SlurSt2 sta WR+ArpI
         tya
         sta WR+Drum0
-        lda RD+GrvNow
+        lda BBar                ; how loud: by the place in the song
         asl
-        rol
-        rol
-        and #3
+        ldy BStep
+        cpy #8
+        adc #0
+        cmp #16
+        bcc *+4
+        lda #10                 ; (the end)
         tay
-        lda LoudV,y
+        lda BProg
+        and #4                  ; a bridge: 1 softer
+        eor #$FF
+        sec
+        adc LoudV,y
         ldy BStep               ; the first beat of a bar is louder
         cpy #2
-        bcc *+4
-        sbc #8
+        bcs *+4
+        adc #4
         sta Vol0
         lda #2
         sta Dec0
@@ -6906,7 +7007,9 @@ SlurSet tay
         lda #6
         sta FlashH
         rts
-LoudV   .byte 63,47,35,27       ; volume * 4 + 3, loud to very soft
+; volume * 4 + 3 for each half of a bar: verse, chorus
+LoudV   .byte 43,35,31,31,35,39,43,51
+        .byte 55,55,55,55,55,55,51,47
 
 
         echo "Bank 4 left:", STUBS-*
@@ -7466,16 +7569,17 @@ GrvMlt  dey
         lda GrvPat,y
         sta Temp4
         lda BBar                ; and every fourth one leads on: its last
-        and #3                  ; beat, or in the last bar of a section its
+        and #3                  ; beat, or before a chorus its
         cmp #3                  ; second half
         bne GrvGo
         lda BarTab6,x
-        ldy BBar
-        cpy #7
+        ldy BBar                ; (into the chorus: a long one)
+        cpy #3
         bne GrvFil4
         lsr
         bne GrvFil
-GrvFil4 sbc #4-1                ; carry is clear
+GrvFil4 sec
+        sbc #4
 GrvFil  sec
         sbc #1
         cmp BStep
@@ -7483,33 +7587,50 @@ GrvFil  sec
         bcs GrvGo
 GrvFilY lda #5
         sta Temp4
-GrvGo   lda BProg               ; loud and soft: two plans for the sections that
-        and #5                  ; lead up, two for the main ones
+; Loud and soft follow the parts of the song. The verse gets softer after the
+; chorus and grows towards the next one, with a thin beat. The chorus is loud
+; and has a full beat. A bridge is softer still.
+GrvGo   ldy #0
+        lda BBar
+        cmp #8                  ; the count-in and the end are loud, and the
+        bcs GrvLou0             ; drum level has its own balance
+        asl
+        tay
+        lda BStep
+        cmp #8
+        bcc *+3
+        iny
+        lda RD+DrumL
+        bne GrvLou0
+        ldx Temp4
+        lda BBar
         cmp #4
+        bcs GrvCho
+        cpx #5                  ; the verse; not the fill
+        bcs GrvLvl
+        cpx #2
+        bcc GrvLvl
+        ldx #1
+        bne GrvLvl
+GrvCho  cpx #2
+        bcs GrvLvl
+        lda RD+ColL             ; (player 2 has the drums)
+        bne GrvLvl
+        lda BBar
         and #1
-        bcc *+4
         ora #2
-        asl
-        asl
-        asl
-        ldx BBar
-        cpx #8
-        bcs GrvLoud             ; the end of the song is loud
-        adc BBar
         tax
-        lda LoudTab,x
-        ldx RD+DrumL            ; the drum level has its own balance
-        beq *+4
-GrvLoud lda #0
+GrvLvl  stx Temp4
+        lda BProg
+        and #4
+        cmp #4
+        lda LoudTab,y
+        bpl *+6                 ; the soft part of a bridge: very soft
+        bcc *+4
+        ora #$40
+        .byte $2C
+GrvLou0 lda #0
         sta Temp2
-        asl                     ; soft: a thin beat, but for the fills
-        bcc GrvGo1
-        lda Temp4
-        beq GrvGo1
-        cmp #5
-        beq GrvGo1
-        lda #1
-        sta Temp4
 GrvGo1  lda Temp3               ; 6 patterns for each groove, 16 bytes each
         asl
         adc Temp3
@@ -7518,11 +7639,10 @@ GrvGo1  lda Temp3               ; 6 patterns for each groove, 16 bytes each
         ora Temp2
         sta WR+GrvNow
         jmp Drift
-; for each bar of a section: $00 loud, $40, $80 soft, $C0 very soft
-LoudTab .byte $00,$00,$80,$00,$00,$00,$80,$00   ; loud, with echoes
-        .byte $00,$00,$40,$40,$00,$00,$40,$00
-        .byte $80,$80,$80,$80,$80,$80,$40,$00   ; soft, then up
-        .byte $C0,$C0,$80,$80,$80,$40,$40,$00   ; growing all the way
+; for each half of a bar: $00 loud, $40, $80 soft. The notes have finer steps,
+; see LoudV
+LoudTab .byte $40,$80,$80,$80,$80,$80,$40,$40
+        .byte $00,$00,$00,$00,$00,$00,$00,$40
 ; the blocks that fly away, see Fliers
 
 FliAny6 ldx #2
