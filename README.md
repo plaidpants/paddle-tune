@@ -59,7 +59,7 @@ at the top (team) or in place of player 2's score (versus). At the start the top
 ## Build
     dasm game.asm -f3 -ogame.bin -Ivcs
 
-Add `-DAUTOPLAY=1` for a build that plays by itself, `-DAUTOPLAY=2` for two players. `-DFLICK=1` makes two overlapping paddles flicker instead of sharing the lines (a trial).
+Add `-DAUTOPLAY=1` for a build that plays by itself, `-DAUTOPLAY=2` for two players.
 `vcs/` holds the standard `vcs.h` and `macro.h` that come with DASM.
 
 ## How it plays
@@ -97,7 +97,7 @@ A ball you hit bounces off the paddle and flies away to the right.
   they share their colour with the first paddle.
 - Arc block: comes straight in, flies back out in an arc when hit, and returns at
   another height eight steps later. Catch it again. Its colour is always that of the
-  row where it lands next. A missed one goes on the way it was flying.
+  row where it lands next. A missed one goes on along the same curve, as fast as it was, until it is off the screen.
 
 **Score:** each note is worth 1 to 4 points. Every 8 hits in a row raises the
 multiplier, which also changes the wall colour and fills out the backing track.
@@ -107,8 +107,8 @@ A miss resets it.
 multiplier adds 4 lines; a miss takes them away.
 
 **Two players, a score each:** player 1 (white) has the top score and
-life bar, player 2 the bottom ones. Both paddles are equally thick. They stand in the same
-place and are as wide as the single one; where they overlap they share the lines, four each in turn. One of you has to catch each note; whoever touches it scores, so both can.
+life bar, player 2 the bottom ones. Player 1's paddle is thick and player 2's thin. The thin one
+is in front, so you can see both where they overlap. They are equally high, and blocks bounce off both at the same place. One of you has to catch each note; whoever touches it scores, so both can.
 Now and then two notes arrive at the same time: catch one each.
 
 When a note gets past both of you:
@@ -180,6 +180,9 @@ because the game puts a note on another row when a block is still in the way.
   paddle, up for more, and the button goes on to the next one. SELECT plays the song for you;
   the button after the last digit starts a game with that song (the second paddle's button, or 4 key: with two paddles).
   The levels after it are always the same too, so a code also stands for a whole game.
+- A new game can start on any of the 10,000 codes of its level, all equally likely: the title counts through them
+  (in a shuffled order, one per frame), and the moment you press and the place of the paddle pick one.
+- There is no level 100: after level 99 comes level 99 again, each time with another song.
 
 **Scales:** ten, in turn: C major pentatonic, A minor, D dorian, C major, A harmonic minor,
 A minor pentatonic, G major, E minor pentatonic, D major and an eastern A minor. The code decides where the turn starts.
@@ -217,6 +220,11 @@ only off the beat, never two in a row, and only between notes of the same wave f
 together. In a chorus a long note on the first beat of a bar starts a little low and slides up.
 Bending blocks glide in any bar. To switch all of it off, put `lda #0` in place of `tya` after
 the label `SlurSt2`.
+
+**Staccato** (`LenOne` in `XNote`): the notes of a set are clipped, and its last one rings. In one part of
+each song (a verse, the chorus or the second verse, by the song's code; one song in four has none) so is every
+note with another one close behind it. `STACC` is how fast they fade. Slurs need a note that still rings, so
+the two never meet.
 
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
