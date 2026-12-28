@@ -55,6 +55,7 @@ ROWS      = 11
 ROW_H     = 16
 FIELD_H   = ROWS*ROW_H  ; 176
 WALL_H    = 4
+LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
 LEVELS    = 24          ; difficulty stops rising after this many
 STARTS    = 20          ; SELECT offers this many
@@ -145,10 +146,8 @@ E_CHORD   = 3           ; slows down to a big chord
 
 COL_MISS  = $44
 COL_PAD   = $0E
-COL_PAD2  = $1E         ; second player
+COL_PAD2  = $1A         ; second player
 COL_COMP  = $9C         ; the same, played by the computer
-PADS_X    = PAD_X-8     ; two players: 8 pixels wide each, the second one 4
-                        ; pixels in front of the first
 COL_ONE   = $2A         ; the colours of a two-colour level
 COL_TWO   = $9C
 NONE      = $FF
@@ -203,6 +202,7 @@ PendRow2  = Digs+10
 Comp      = Digs+11     ; who is a computer: bit 0 player 1, bit 1 player 2;
                         ; bit 7: the demo that follows the title; bit 5:
                         ; NEWCODE, bit 6: LISTEN; bit 4: SOMEDONE
+SAYWHO    = $0C         ; not 0: show who plays; counts down
 NEWCODE   = $20         ; a new game: make a new code
 LISTEN    = $40         ; the computer plays a song again, just to listen
 SOMEDONE  = $10         ; at least one song was finished in this game
@@ -328,6 +328,7 @@ SpY     = ArcDY         ; block that was hit: line, $80 = none
 SpBX    = ArcDY+1       ; and position
 SpTune  = ArcRow        ; on the final score screen: 1 = new high score
 SpCol   = ArcV
+HelpSw  = Misses        ; the console switches as they were
 Temp    = PadGfx        ; shared with the kernel
 Temp2   = RowEnd
 Temp3   = Row
@@ -444,6 +445,8 @@ CallCmp = STUBS+62              ; bank 1 calls the composer in bank 3
         jmp Splash
         sta $FFF4               ; $FFE8: bank 2 returns
         jmp SplDone
+        sta $FFFB               ; $FFEE: bank 2 calls the help screen
+        jmp Help
         org {1}+$FFC
         rorg $FFFC
         .word $FFD0
@@ -531,6 +534,9 @@ VbTimer sta TIM64T
         ldy #0                  ; where player 0 and missile 0 go
         jsr CallDia
         lda #$37                ; player 0 has blocks of 8 pixels, 16 apart
+        ldx RD+Two
+        beq *+4
+        lda #$27                ; (missile 0 is a paddle: 4 pixels)
         sta NUSIZ0
         lda RD+P0Y
         cmp #FIELD_H
@@ -550,11 +556,9 @@ PosTwo  lda BBar                ; the paddles stay where they are put during
         bcs PosDone
         lda RD+Two
         beq PosPad1
-        lda #PADS_X+1           ; two players: missile 0 and the ball
-        ldx #2
+        lda #PAD_X+1            ; two players: missile 0 and the ball, both in
+        ldx #2                  ; the same place
         jsr SetX
-        lda #PADS_X+5
-        bne PosBl
 PosPad1 lda #PAD_X+1            ; one player: the ball
         bne PosBl
 PosTit  lda #$30                ; title: player 0 is the paddle
@@ -1455,10 +1459,12 @@ BallLo                          ; the same for a whole ball
         .byte <(ShapeTb+8*11-.M*ROW_H-BLOCK_Y)
 .M      set .M-1
         repend
-; Walls get shorter as energy (Meter/2, 0 to 8) runs down
-Wall0   .byte $00,$00,$00,$00,$00,$00,$00,$C0,$F0
-Wall1   .byte $00,$00,$00,$03,$0F,$3F,$FF,$FF,$FF
+; Walls get shorter as energy (Meter/2, 0 to 8) runs down. At 0 a bit is left:
+; the next miss is the last. 9 (Meter = LOST) is empty: out of the game. The
+; first byte of the next table is the last one of Wall2 and Wall0
 Wall2   .byte $F0,$FC,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+Wall0   .byte $00,$00,$00,$00,$00,$00,$00,$C0,$F0
+Wall1   .byte $00,$00,$00,$03,$0F,$3F,$FF,$FF,$FF,$00
 
 ; x of blocks with a motion of their own, for each pixel of the music clock
 ; that is left until they are due
@@ -1646,12 +1652,15 @@ NoReset lda SWCHA               ; bit 7 low = first paddle's button,
         bvc ReadPadJ
         lda RD+Comp
         eor #2
+        ora #SAYWHO*2/3         ; and say so
         sta WR+Comp
         jmp ReadPad
-InDem   lda Playing             ; the demo: one song, or until a button
+InDem   lda Playing             ; the demo: one song with its bonus notes, or
+        cmp #S_HOLD             ; until a button
+        beq InDemB
         cmp #S_CARD
         bcs InDemX
-        lda Temp3
+InDemB  lda Temp3
         beq ReadPadJ
 InDemX  jsr NewGame
         jmp ReadPad
@@ -2391,8 +2400,15 @@ VLoad2
 ; is a paddle there now?
 VWin    lda RD+VKind
         bne *+3
-        rts
+VWinNo  rts
         sta Temp3
+        and #15                 ; a split takes long: not in a full frame, the
+        cmp #K_SPLIT            ; next one will do
+        bne VWinOk
+        lda INTIM
+        cmp #20
+        bcc VWinNo
+VWinOk
         lda RD+VThis
         lsr
         bcs VWin2
@@ -2871,13 +2887,16 @@ SndBack ldx Drum1
         lsr
         lsr
         bpl SndSoft             ; always
-SndFull bit RD+GrvNow           ; soft parts: half
-        bpl SndMed
-        and #$0F
+SndFull and #$0F                ; softer than the notes you hit, see LoudV:
+        sta Temp                ; $00 three quarters, $40 half, $80 three
+        lsr                     ; eighths, $C0 a quarter
+        bit RD+GrvNow
+        bvc SndMed
+        bpl SndSoft
         lsr
-SndMed  bvc SndSoft
-        bmi SndSoft
-        and #$0F                ; in between: three quarters
+        bpl SndSoft             ; always
+SndMed  bmi *+4
+        lda Temp
         sta Temp
         lsr
         lsr
@@ -3103,7 +3122,35 @@ Splash  lda INTIM               ; (see the timer note in bank 0)
         beq SpTitle
         lda #0                  ; final score: no paddle
         sta COLUP0
+        if RATE = 0
+        beq SpNoHlp
+        endif
 SpTitle
+        if RATE = 0
+        lda SWCHB               ; the help screen: after 8 seconds, or when a
+        and #$C8                ; switch changes
+        ldx SpL
+        beq SpHlpIn
+        bmi SpNoHlp
+        cmp HelpSw
+        beq SpHlpSm
+        sta HelpSw
+        lda #10
+        sta SpL
+        lda #5
+        sta SpRow
+        lda #$80
+        sta SpY
+        sta SpT
+SpHlpSm lda SpL
+        cmp #10
+        bne SpNoHlp
+        lda SpT
+        bpl SpNoHlp
+        jmp $FFEE
+SpHlpIn sta HelpSw
+SpNoHlp
+        endif
         lda #0
         sta CTRLPF
         sta ENAM0
@@ -3317,7 +3364,7 @@ SpIn    lda SpL
         lda #1                  ; the last note rings
         sta Dec0
         bne SpEnd
-SpWait  lda Frame               ; wait 17 seconds
+SpWait  lda Frame               ; wait 17 seconds (half of it: bank 7's help)
         and #3
         bne SpEnd
         inc SpT
@@ -3535,16 +3582,18 @@ FinVs1  sta Temp2               ; place in the line
         lsr
         lsr
 FinVs2  and #15
+        clc
         sta Temp
-        asl
-        asl
-        adc Temp
-        adc SpRow
+        ldy SpRow               ; 3 pixels wide, to leave room for P1 and P2
+        lda Font1Row,y
+        adc Temp                ; (carry is clear)
         tay
-        lda FinFont,y
+        lda Font1H,y
         sta Temp
-        ldy Temp2
-        lda FinCol+5,y
+        lda Temp2
+        asl
+        asl
+        adc #13
         tay
         lda SpT
         cmp #6
@@ -3621,23 +3670,28 @@ SpTunes .byte 5,7,8,7,5,4,5,6,7,5       ; C E G E C A C D E C
 ; Y = 0: pick, 1: final score, 2: draw, 3: draw the second player's score
 ; ======================================================================
         mac DIG_ROW             ; row {1} from the top
+.K      set {1}               ; (row of the first table)
+FONT_1H set Fonts+.K*FONTW
+FONT_1L set Fonts+((.K+5)/11)*256+((.K+5)%11)*FONTW
+FONT_2L set Fonts+((.K+10)/11)*256+((.K+10)%11)*FONTW
+FONT_2H set Fonts+((.K+15)/11)*256+((.K+15)%11)*FONTW
         ldy #1
 .Line   sta WSYNC
         ldx Draw1
-        lda Font1L+12*{1},x
+        lda FONT_1L,x
         sta PF1
         ldx Draw1+1
-        lda Font2L+12*{1},x
+        lda FONT_2L,x
         ldx Draw1+2
-        ora Font2H+12*{1},x
+        ora FONT_2H,x
         sta PF2
         ldx Draw1+3             ; right half
-        lda Font2H+12*{1},x
+        lda FONT_2H,x
         sta PF0
         ldx Draw1+4
-        lda Font1H+12*{1},x
+        lda FONT_1H,x
         ldx Draw1+5
-        ora Font1L+12*{1},x
+        ora FONT_1L,x
         sta PF1                 ; cycle 54, the last moment
         lda #0
         sta PF2
@@ -3693,7 +3747,21 @@ DigTwo                          ; the wall is on; it stays for three lines
 .N      set .N+1
         repend
         sta WSYNC
-        sta WSYNC
+        lda RD+Comp             ; or, for a moment, who that is
+        and #SAYWHO
+        beq DigTwo3
+        ldx #12
+        lda RD+Comp
+        and #2
+        bne *+4
+        ldx #18
+.N      set 0
+        repeat 6
+        lda Words+.N,x
+        sta Draw1+.N
+.N      set .N+1
+        repend
+DigTwo3 sta WSYNC
         lda #0
         sta PF0
         sta PF1
@@ -3716,7 +3784,17 @@ ColTwo2 lda #COL_PAD2
         rts
 
 ; --- colours, once a frame. Y = 4 ------------------------------------
-Colors  lda #0
+Colors  lda Frame
+        and #$3F
+        bne ColNoS
+        lda RD+Comp
+        and #SAYWHO
+        beq ColNoS
+        lda RD+Comp
+        sec
+        sbc #SAYWHO/3
+        sta WR+Comp
+ColNoS  lda #0
         sta COLUBK
         ldx #COL_PAD
         ldy Mult
@@ -3909,7 +3987,7 @@ VPayOu2 sta WR+ColR,y
         dey
         bpl VPayOu2
 VPayOu3
-        lda #0
+        lda #LOST
 VPayOk  sta Meter,x
         rts
 
@@ -3966,7 +4044,7 @@ DigPick
         bcc DigCod1             ; always
 DigPic1
         cpy #S_FINAL
-        bne DigSc
+        bne DigPic2
         lda Frame               ; final score: high score, then level
         bpl DigHi
         bmi DigCard
@@ -4027,33 +4105,88 @@ Digit2  sta Temp
         sta WR+Digs+1,x
         rts
 
-; Digits 0-9, L and blank: 5 rows of 12, top row first, one table for each
-; place in the playfield bytes
+DigPic2 lda RD+Comp             ; two players, for a moment: what they chose
+        and #SAYWHO
+        beq DigScJ
+        ldx #0
+        cmp #SAYWHO             ; first: versus or team
+        bne DigWho
+        lda RD+Two
+        bmi DigWord
+        ldx #6
+        bne DigWord
+DigWho  lda RD+Two              ; then who plays the second paddle; with a
+        bmi DigScJ              ; score each that is at the bottom
+        ldx #12
+        lda RD+Comp
+        and #2
+        bne DigWord
+        ldx #18
+DigWord ldy #0
+DigWrd1 lda Words,x
+        sta WR+Digs,y
+        inx
+        iny
+        cpy #6
+        bcc DigWrd1
+        rts
+DigScJ  jmp DigSc
+Words   .byte 12,13,14,5,15,5
+        .byte 11,16,13,17,18,11
+        .byte 11,19,20,15,11,11
+        .byte 21,15,18,17,22,11
+
+; Digits 0-9, L, blank and the letters V E R U T A M C P H N: 5 rows of 23, top row first,
+; one table for each place in the playfield bytes. No row crosses a page:
+; 11 of them in each (FONT_AT).
+FONTW   = 23
         align 256
+Fonts
 Font1H
         .byte $E0,$40,$E0,$E0,$A0,$E0,$E0,$E0,$E0,$E0,$80,$00
+        .byte $A0,$E0,$C0,$A0,$E0,$40,$A0,$E0,$E0,$A0,$C0
         .byte $A0,$C0,$20,$20,$A0,$80,$80,$20,$A0,$A0,$80,$00
+        .byte $A0,$80,$A0,$A0,$40,$A0,$E0,$80,$A0,$A0,$A0
         .byte $A0,$40,$E0,$E0,$E0,$E0,$E0,$20,$E0,$E0,$80,$00
+        .byte $A0,$C0,$C0,$A0,$40,$E0,$E0,$80,$E0,$E0,$A0
         .byte $A0,$40,$80,$20,$20,$20,$A0,$20,$A0,$20,$80,$00
+        .byte $A0,$80,$A0,$A0,$40,$A0,$A0,$80,$80,$A0,$A0
         .byte $E0,$E0,$E0,$E0,$20,$E0,$E0,$20,$E0,$E0,$E0,$00
+        .byte $40,$E0,$A0,$E0,$40,$A0,$A0,$E0,$80,$A0,$A0
 Font1L
         .byte $0E,$04,$0E,$0E,$0A,$0E,$0E,$0E,$0E,$0E,$08,$00
+        .byte $0A,$0E,$0C,$0A,$0E,$04,$0A,$0E,$0E,$0A,$0C
         .byte $0A,$0C,$02,$02,$0A,$08,$08,$02,$0A,$0A,$08,$00
+        .byte $0A,$08,$0A,$0A,$04,$0A,$0E,$08,$0A,$0A,$0A
         .byte $0A,$04,$0E,$0E,$0E,$0E,$0E,$02,$0E,$0E,$08,$00
+        .byte $0A,$0C,$0C,$0A,$04,$0E,$0E,$08,$0E,$0E,$0A
         .byte $0A,$04,$08,$02,$02,$02,$0A,$02,$0A,$02,$08,$00
+        .byte $0A,$08,$0A,$0A,$04,$0A,$0A,$08,$08,$0A,$0A
         .byte $0E,$0E,$0E,$0E,$02,$0E,$0E,$02,$0E,$0E,$0E,$00
+        .byte $04,$0E,$0A,$0E,$04,$0A,$0A,$0E,$08,$0A,$0A
 Font2L
         .byte $07,$02,$07,$07,$05,$07,$07,$07,$07,$07,$01,$00
+        .byte $05,$07,$03,$05,$07,$02,$05,$07,$07,$05,$03
+        ds 3,0
         .byte $05,$03,$04,$04,$05,$01,$01,$04,$05,$05,$01,$00
+        .byte $05,$01,$05,$05,$02,$05,$07,$01,$05,$05,$05
         .byte $05,$02,$07,$07,$07,$07,$07,$04,$07,$07,$01,$00
+        .byte $05,$03,$03,$05,$02,$07,$07,$01,$07,$07,$05
         .byte $05,$02,$01,$04,$04,$04,$05,$04,$05,$04,$01,$00
+        .byte $05,$01,$05,$05,$02,$05,$05,$01,$01,$05,$05
         .byte $07,$07,$07,$07,$04,$07,$07,$04,$07,$07,$07,$00
+        .byte $02,$07,$05,$07,$02,$05,$05,$07,$01,$05,$05
 Font2H
         .byte $70,$20,$70,$70,$50,$70,$70,$70,$70,$70,$10,$00
+        .byte $50,$70,$30,$50,$70,$20,$50,$70,$70,$50,$30
         .byte $50,$30,$40,$40,$50,$10,$10,$40,$50,$50,$10,$00
+        .byte $50,$10,$50,$50,$20,$50,$70,$10,$50,$50,$50
         .byte $50,$20,$70,$70,$70,$70,$70,$40,$70,$70,$10,$00
+        .byte $50,$30,$30,$50,$20,$70,$70,$10,$70,$70,$50
         .byte $50,$20,$10,$40,$40,$40,$50,$40,$50,$40,$10,$00
+        .byte $50,$10,$50,$50,$20,$50,$50,$10,$10,$50,$50
         .byte $70,$70,$70,$70,$40,$70,$70,$40,$70,$70,$70,$00
+        .byte $20,$70,$50,$70,$20,$50,$50,$70,$10,$50,$50
 
 ; final score: 0 to 9, S, C, O, R, E
 FinFont
@@ -4074,6 +4207,7 @@ FinFont
         .byte %11111000,%10000000,%11110000,%10000000,%11111000
 FinWord .byte 50,55,60,65,70
 FinCol  .byte 5,11,17,23,29, 2,8,14,20,26,32
+Font1Row .byte 0,FONTW,2*FONTW,3*FONTW,4*FONTW
 ; tunes for the word and the digits: lost, and a new high score
 FinTunes .byte 8,7,6,5,4,5,4,3,2,3,1
         .byte 1,2,3,5,6,5,7,8,7,8,10
@@ -4919,9 +5053,13 @@ MidUp   inx
         beq MidEnd
 MidUpNo ldy Temp4
         lda INTIM               ; (time to look any further?)
-        cmp #5
+        cmp #9
         bcs MidUp
+        cmp #5
         bcc MidEnd
+        bit RD+Two              ; (two scores: there is more to do after this)
+        bpl MidUp
+        bmi MidEnd
 MidNo   lda INTIM               ; no time to look any further?
         cmp #11
         bcc MidNone
@@ -6594,18 +6732,24 @@ InBoth  ora Temp3
         jmp InOne
 TitNo   lda #0
         rts
-InDemo  lda #$83
-        sta WR+Comp
-        lda Rand
-        and #$80
-        ora #$40
+InDemo  ldx #$83                ; two players, a score each, and one player
+        lda RD+Two              ; take turns
+        eor #$C0
+        and #$C0
+        bmi *+6
+        ldx #$81
+        lda #0
         sta WR+Two
-        jmp InGo
+        txa
+        sta WR+Comp
+        bne InGo
 InOne   sta WR+Two
         cmp #1                  ; two players: the second one is a computer
         lda #0                  ; until somebody presses that button again
         rol
         rol
+        beq *+4
+        ora #SAYWHO
         sta WR+Comp
 InGo
         if RATE = 0
@@ -6700,6 +6844,16 @@ SfClr   sta WR,x
         bpl SfClr
         sta SpT                 ; first letter, first row
         sta SpRow
+        if RATE = 0
+        bit RD+Two              ; a score each: P1 and P2 in front of them
+        bpl SfNoP
+        ldx #10
+SfP     lda SfPTab,x
+        sta WR+11,x
+        dex
+        bpl SfP
+SfNoP
+        endif
         lda #10                 ; none of the title's blocks
         sta SpL
         lda #100
@@ -6713,11 +6867,15 @@ SfClr   sta WR,x
         sta Playing
         rts
 
+        if RATE = 0
+SfPTab  .byte $E4,$AC,$E4,$84,$8E,0,$EE,$A2,$EE,$88,$8E
+        endif
 XOver   jsr ClearX
-        sta Meter
         sta Sub
         sta SubH
         sta Vol1
+        lda #LOST               ; the last bit of the bar goes, too
+        sta Meter
         lda #S_OVER
         sta Playing
         lda #150
@@ -7051,8 +7209,11 @@ LoudV   .byte 43,35,31,31,35,39,43,51
         sta {1}+1
         endm
 
-; Two players: missile 0 and the ball are the paddles. One player: the ball is
-; the paddle, and missile 0 a third white block or a short note.
+; Two players: missile 0 and the ball are the paddles. Where one is in front of
+; the other they take turns, two lines each: the ball (it is in front) is off
+; in every other pair of lines that missile 0 is in. PadGfx: $FF, does that.
+; One player: the ball is the paddle, and missile 0 a third white block or a
+; short note. PadGfx: 0.
 Field2  sta WSYNC               ; line 1 of the top wall
         lda RD+Two
         bne FldTwo
@@ -7069,7 +7230,7 @@ Field2  sta WSYNC               ; line 1 of the top wall
         clc
         adc PadH
         MASK_PTR K2End,MaskOff
-        ldx #%00100100          ; the ball 4 pixels wide, in front of the notes
+        lda #0
         jmp FldPads
 FldTwo  lda PadTop
         MASK_PTR K1Top,MaskOn
@@ -7084,8 +7245,10 @@ FldTwo  lda PadTop
         clc
         adc PadH2
         MASK_PTR K2End,MaskOff
-        ldx #%00110100          ; 8 pixels
-FldPads sta WSYNC
+        lda #$FF
+FldPads ldx #%00100100          ; the ball 4 pixels wide, in front of the notes
+        sta WSYNC
+        sta PadGfx
         lda RD+P0G
         asl
         tay
@@ -7096,8 +7259,6 @@ FldPads sta WSYNC
         lda Pics+1,y
         sbc #0
         sta KBall+1
-        lda #$FF
-        sta PadGfx
         lda #>ShapeTb
         sta Shp+1
         ldy #0
@@ -7169,11 +7330,12 @@ F2b     iny
         lda (K1Top),y
         and (K1End),y
         sta ENAM0
-        lda (K2Top),y
+        and PadGfx
+        eor #$FF
+        and (K2Top),y
         and (K2End),y
         sta ENABL
         lda (KBall),y
-        and PadGfx
         sta GRP0
         lda RD+PosM,x
         and #15
@@ -7200,8 +7362,7 @@ Place2M sbc #1
         lda RD+MOn,x
         tax
         lda (KBall),y
-        and PadGfx
-Ball2   sta WSYNC               ; --- lines 5, 7 ... 15: first paddle
+Ball2   sta WSYNC               ; --- lines 5, 9, 13: first paddle
         stx ENAM1
         sta GRP0
         lda INPT0
@@ -7213,15 +7374,13 @@ F2c     iny
         lda (K1Top),y
         and (K1End),y
         sta ENAM0
-        lda (K2Top),y
+        and PadGfx
+        eor #$FF
+        and (K2Top),y
         and (K2End),y
         sta ENABL
         lda (KBall),y
-        and PadGfx
-        cpy RowEnd
-        bne Ball2b
-        jmp Row2
-Ball2b  sta WSYNC               ; --- lines 6, 8 ... 14: second paddle
+        sta WSYNC               ; --- lines 6, 10, 14: second paddle
         stx ENAM1
         sta GRP0
         lda INPT1
@@ -7233,14 +7392,50 @@ F2d     iny
         lda (K1Top),y
         and (K1End),y
         sta ENAM0
+        and PadGfx
+        eor #$FF
+        and (K2Top),y
+        and (K2End),y
+        sta ENABL
+        lda (KBall),y
+        sta WSYNC               ; --- lines 7, 11, 15
+        stx ENAM1
+        sta GRP0
+        lda INPT0
+        bmi F2e
+        sty PadRaw
+F2e     iny
+        lda (Shp),y
+        sta GRP1
+        lda (K1Top),y
+        and (K1End),y
+        sta ENAM0
         lda (K2Top),y
         and (K2End),y
         sta ENABL
         lda (KBall),y
-        and PadGfx
+        cpy RowEnd
+        bne Ball2b
+        jmp Row2
+Ball2b  sta WSYNC               ; --- lines 8, 12
+        stx ENAM1
+        sta GRP0
+        lda INPT1
+        bmi F2f
+        sty WR+PadRaw2
+F2f     iny
+        lda (Shp),y
+        sta GRP1
+        lda (K1Top),y
+        and (K1End),y
+        sta ENAM0
+        lda (K2Top),y
+        and (K2End),y
+        sta ENABL
+        lda (KBall),y
         jmp Ball2
-        if >* != >Row2
-        echo "WARNING: two-player kernel crosses a page"
+        if >Row2 != >Ball2
+        echo "WARNING: the kernel's position loops cross a page"
         endif
 EndTab3
 Y       set ROWS-1
@@ -7846,6 +8041,8 @@ SgTwo   sta WR+Two
         lda #0
         rol
         rol
+        beq *+4
+        ora #SAYWHO
         sta WR+Comp
         ldx #5
         lda #0
@@ -8555,5 +8752,224 @@ Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         BANK_ENDS $7000
         org $8000
         rorg $F000
-        ds 256,$FF
+        ds 256,$FF              ; the extra RAM sits here
+
+; ======================================================================
+; BANK 7: the help screen, part of the title. 13 lines of 12 letters, drawn with
+; both players in three copies each. What the switches say now is bright.
+; ======================================================================
+HLine   = Temp
+HRow    = Temp2
+HTmp    = Temp3
+HCnt    = Temp4
+
+        mac HELP_LN             ; one line; the four stores in a row start at
+        sta WSYNC               ; cycle 42
+        ldy HRow
+        lda HelpC0,y
+        sta GRP0
+        lda HelpC1,y
+        sta GRP1
+        lda HelpC2,y
+        sta GRP0
+        lda HelpC5,y
+        sta HTmp
+        ldx HelpC4,y
+        lda HelpC3,y
+        ldy HTmp
+        sta GRP1
+        stx GRP0
+        sty GRP1
+        sta GRP0
+        endm
+
+Help    lda #0                  ; bank 2 has set the timer
+        sta CTRLPF
+        sta ENAM0
+        sta ENAM1
+        sta ENABL
+        sta HLine
+        sta HRow
+        jsr HClear
+        lda #3
+        sta NUSIZ0
+        sta NUSIZ1
+        lda #1
+        sta VDELP0
+        sta VDELP1
+        lda #56
+        ldx #0
+        jsr HSetX
+        lda #64
+        ldx #1
+        jsr HSetX
+        sta WSYNC
+        sta HMOVE
+HLoop   ldx HLine
+        ldy HGap,x
+HGapLp  sta WSYNC
+        dey
+        bne HGapLp
+        lda SWCHB
+        and HMask,x
+        eor HVal,x
+        beq HLit
+        lda #$04
+        bne HColS
+HLit    lda HCol,x
+HColS   sta COLUP0
+        sta COLUP1
+        lda #5
+        sta HCnt
+HRowLp  HELP_LN
+        HELP_LN
+        inc HRow
+        dec HCnt
+        bne HRowLp
+        sta WSYNC
+        jsr HClear
+        inc HLine
+        lda HLine
+        cmp #13
+        beq *+5
+        jmp HLoop
+        lda #0
+        sta VDELP0              ; as the game wants them
+        sta HMCLR
+        lda #$30
+        sta NUSIZ1
+        lda Frame               ; and then a demo
+        and #3
+        bne HWait
+        inc SpT
+        bne HWait
+        lda #$FE
+        sta SpL
+HWait   lda INTIM
+        bne HWait
+        sta WSYNC
+        jmp $FFE8
+
+HClear  lda #0
+        sta GRP0
+        sta GRP1
+        sta GRP0
+        rts
+
+        align 16
+HSetX   clc                     ; as SetX in bank 0
+        adc #3
+        sec
+        sta WSYNC
+HDiv    sbc #15
+        bcs HDiv
+        eor #7
+        asl
+        asl
+        asl
+        asl
+        sta HMP0,x
+        sta RESP0,x
+        rts
+
+HGap    .byte 1,1,1,5,1,1,1,5,1,1,5,1,1
+; bright if the switches in HMask are as in HVal
+HMask   .byte 0,0,0,0,8,8,0,0,64,64,0,128,128
+HVal    .byte 0,0,0,0,8,0,0,0,0,64,0,0,128
+HCol    .byte $0E,$0E,$0E,$9C,$1E,$1E,$0E,$9C,$1E,$1E,$9C,$1E,$1E
+; CLICK    1P 
+; 4 KEY    2P 
+; F1    LEVEL 
+; TWO PLAYERS 
+; F3 VERSUS   
+; F4 TEAM     
+; 4  CPU/HUMAN
+; P1 PADDLE   
+; F6 NORMAL   
+; F5 REVERSED 
+; P2 PADDLE   
+; F8 NORMAL   
+; F7 REVERSED 
+; five rows for each of the lines above, two letters in a byte
+        align 256
+HelpC0  .byte $E8,$88,$88,$88,$EE
+        .byte $A0,$A0,$E0,$20,$20
+        .byte $E4,$8C,$C4,$84,$8E
+        .byte $EA,$4A,$4E,$4E,$4A
+        .byte $EE,$82,$CE,$82,$8E
+        .byte $EA,$8A,$CE,$82,$82
+        .byte $A0,$A0,$E0,$20,$20
+        .byte $E4,$AC,$E4,$84,$8E
+        .byte $EE,$88,$CE,$8A,$8E
+        .byte $EE,$88,$CE,$82,$8E
+        .byte $EE,$A2,$EE,$88,$8E
+        .byte $EE,$8A,$CE,$8A,$8E
+        .byte $EE,$82,$C2,$82,$82
+HelpC1  .byte $EE,$48,$48,$48,$EE
+        .byte $AE,$A8,$CC,$A8,$AE
+        .byte $00,$00,$00,$00,$00
+        .byte $E0,$A0,$A0,$A0,$E0
+        .byte $0A,$0A,$0A,$0A,$04
+        .byte $0E,$04,$04,$04,$04
+        .byte $0E,$08,$08,$08,$0E
+        .byte $0E,$0A,$0E,$08,$08
+        .byte $0C,$0A,$0A,$0A,$0A
+        .byte $0C,$0A,$0C,$0A,$0A
+        .byte $0E,$0A,$0E,$08,$08
+        .byte $0C,$0A,$0A,$0A,$0A
+        .byte $0C,$0A,$0C,$0A,$0A
+HelpC2  .byte $A0,$A0,$C0,$A0,$A0
+        .byte $A0,$A0,$40,$40,$40
+        .byte $00,$00,$00,$00,$00
+        .byte $E8,$A8,$E8,$88,$8E
+        .byte $EC,$8A,$CC,$8A,$EA
+        .byte $E4,$8A,$CE,$8A,$EA
+        .byte $EA,$AA,$EA,$8A,$8E
+        .byte $4C,$AA,$EA,$AA,$AC
+        .byte $EC,$AA,$AC,$AA,$EA
+        .byte $EA,$8A,$CA,$8A,$E4
+        .byte $4C,$AA,$EA,$AA,$AC
+        .byte $EC,$AA,$AC,$AA,$EA
+        .byte $EA,$8A,$CA,$8A,$E4
+        align 256
+HelpC3  .byte $00,$00,$00,$00,$00
+        .byte $00,$00,$00,$00,$00
+        .byte $8E,$88,$8C,$88,$EE
+        .byte $4A,$AA,$E4,$A4,$A4
+        .byte $EA,$8A,$EA,$2A,$EE
+        .byte $A0,$E0,$E0,$A0,$A0
+        .byte $2A,$2A,$4E,$8A,$8A
+        .byte $C8,$A8,$A8,$A8,$CE
+        .byte $A4,$EA,$EE,$AA,$AA
+        .byte $EC,$8A,$CC,$8A,$EA
+        .byte $C8,$A8,$A8,$A8,$CE
+        .byte $A4,$EA,$EE,$AA,$AA
+        .byte $EC,$8A,$CC,$8A,$EA
+HelpC4  .byte $04,$0C,$04,$04,$0E
+        .byte $0E,$02,$0E,$08,$0E
+        .byte $AE,$A8,$AC,$A8,$4E
+        .byte $EC,$8A,$CC,$8A,$EA
+        .byte $E0,$80,$E0,$20,$E0
+        .byte $00,$00,$00,$00,$00
+        .byte $AA,$AE,$AE,$AA,$EA
+        .byte $E0,$80,$C0,$80,$E0
+        .byte $80,$80,$80,$80,$E0
+        .byte $EE,$88,$EC,$28,$EE
+        .byte $E0,$80,$C0,$80,$E0
+        .byte $80,$80,$80,$80,$E0
+        .byte $EE,$88,$EC,$28,$EE
+HelpC5  .byte $E0,$A0,$E0,$80,$80
+        .byte $E0,$A0,$E0,$80,$80
+        .byte $80,$80,$80,$80,$E0
+        .byte $E0,$80,$E0,$20,$E0
+        .byte $00,$00,$00,$00,$00
+        .byte $00,$00,$00,$00,$00
+        .byte $4C,$AA,$EA,$AA,$AA
+        .byte $00,$00,$00,$00,$00
+        .byte $00,$00,$00,$00,$00
+        .byte $C0,$A0,$A0,$A0,$C0
+        .byte $00,$00,$00,$00,$00
+        .byte $00,$00,$00,$00,$00
+        .byte $C0,$A0,$A0,$A0,$C0
+        echo "Bank 7 left:", STUBS-*
         BANK_ENDS $8000

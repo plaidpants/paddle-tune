@@ -7,20 +7,28 @@ one you hit plays a note. The game composes a new song each time and launches th
 
 | | |
 |---|---|
-| ![Title screen](screenshots/title.png) | ![One player](screenshots/one-player.png) |
-| ![Bending block](screenshots/bending-block.png) | ![Two players, a score each](screenshots/two-players.png) |
+| ![Title screen](screenshots/title.png) | ![Help page](screenshots/help-page.png) |
+| ![One player](screenshots/one-player.png) | ![Bending block](screenshots/bending-block.png) |
+| ![Two players, a score each](screenshots/two-players.png) | ![Two-color level](screenshots/two-colors.png) |
 | ![Quick notes](screenshots/quick-notes.png) | ![Music test](screenshots/music-test.png) |
 
 ## Play in Stella
 Open `game.bin`. Stella detects the paddle controller by itself. Click to start; F2 is RESET.
-On the title screen, F1 (SELECT) picks the level to start at, 1 to 20. Left alone, the title shows a two-player demo after about
-20 seconds; click to leave it. F1 also works in the first seconds of the demo ROMs.
+On the title screen, F1 (SELECT) picks the level to start at, 1 to 20. Left alone, the title shows
+the help page after about 8 seconds and then a demo, two players and one player in turn; click to leave it. F1 also works in the first seconds of the demo ROMs.
+
+**Help page:** it lists the keys and shows what is set now in yellow: versus (a score each)
+or team (shared), and which way each paddle turns. Press any of F3 to F8 on the title screen and it
+appears at once. Keys are named as in Stella; on a console F1 is SELECT, F3 and F4 the
+colour switch, F5 to F8 the difficulty switches, and the 4 key the second paddle's button.
 
 **With a computer partner:** start the game with the 4 key (the second paddle's
 button). The computer plays the second paddle, which is blue.
 
 **Two people:** press the 4 key once more during the song. The second paddle turns
 yellow and is yours. Another press gives it back to the computer.
+At the start of a two-player game and after each press the screen says CPU or HUMAN for a moment,
+at the top (team) or in place of player 2's score (versus). At the start the top line also says VERSUS or TEAM.
 
 The console's colour switch picks the mode:
 
@@ -93,12 +101,12 @@ A miss resets it.
 multiplier adds 4 lines; a miss takes them away.
 
 **Two players, a score each:** player 1 (white) has the top score and
-life bar, player 2 the bottom ones. Both paddles are equally thick. The second one stands
-a little further to the right, so you see both when they overlap. Both have to catch every note, and each is judged alone.
+life bar, player 2 the bottom ones. Both paddles are equally thick. They stand in the same
+place and are as wide as the single one; where they overlap they share the lines, two each in turn. Both have to catch every note, and each is judged alone.
 Now and then two notes arrive at the same time: catch one each. If one of the two
 gets away, both pay. A player whose life bar is used up is out until the end of the
 song, and no more pairs are launched. If the other one reaches the end, both play the
-next song. The game is over when both are out; the final screen shows both scores.
+next song. The game is over when both are out; the final screen shows both scores, marked P1 and P2.
 
 **Two players, shared score:** the score and the energy are shared. Besides the tune
 there are extra notes off the beat, always in the half of the field that the tune is
@@ -124,7 +132,7 @@ To try it at once: on the title press F1 four times (level 5), then click.
 sometimes its mind wanders and it misses. Its score does not count as a high score.
 
 **Energy:** the length of the walls. A miss costs 2 of 16 (3 from level 21 on), a hit gives 1 back.
-The game ends when it runs out, and the final score screen follows; its top line
+At the last bit in the middle the next miss ends the game: the bar goes empty, and the final score screen follows; its top line
 shows the high score (red) and the level you reached (blue). Click to go on, or press F1
 to hear a song again (see Song codes).
 
@@ -184,8 +192,8 @@ makes the tables in `game.asm`.
 
 **Loud and soft** follow the form. After a chorus the music gets softer over the first bar, stays
 soft in the verse, and grows over its last two bars into the chorus, which is loud. A bridge is
-the softest part. Notes change every half bar in small steps (`LoudV`), drums and bass in three
-(`LoudTab`). The verse has a thin beat and pairs instead of the longest runs, the chorus a full
+the softest part. Notes change every half bar in small steps (`LoudV`), drums and bass in four
+(`LoudTab`). Drums and bass always start softer than the note you hit in the same part (`SndFull`). The verse has a thin beat and pairs instead of the longest runs, the chorus a full
 beat. The first beat of a bar is a little louder than the rest. The count-in, the ending and the
 all-drum levels stay loud.
 

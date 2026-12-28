@@ -23,4 +23,4 @@ The songs are random, but in every ten each scale and each beat comes once, and 
 
 Older versions in this folder: `music-test-5.bin` (step 21), `music-test-4.bin` (step 20, before verses and choruses), `music-test-3.bin` (step 19), `music-test-2.bin` (step 18, before loud and soft parts, slides and bending blocks) and `music-test-1.bin` (step 17). The song codes are the same, but many of the songs are not, so use the matching ratings script.
 
-Build: `dasm game.asm -f3 -omusic-test-6.bin -Ivcs -DRATE=1` in the folder above.
+`music-test-6.bin` was built from step 22. To build one from the current source: `dasm game.asm -f3 -omusic-test.bin -Ivcs -DRATE=1` in the folder above.
