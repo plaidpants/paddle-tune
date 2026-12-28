@@ -47,6 +47,9 @@
         ifnconst RATE           ; -DRATE=1: random songs to rate, see RateIn
 RATE = 0
         endif
+        ifnconst FLICK          ; -DFLICK=1: two paddles that overlap flicker, no stripes
+FLICK = 0
+        endif
         ifnconst AUTOPLAY
 AUTOPLAY = 0
         endif
@@ -109,7 +112,6 @@ P_DOWN0   = 8
 P_DOWN8   = 9
 P_UP8     = 10
 NO_DIAG   = $F0
-ROW_TIME  = 12          ; timer ticks for the slowest row and some empty ones
 FLY       = 5           ; pixels per frame of a ball that was hit
 
 ; Kind of each row: 0 = empty, 1-4 = that many short notes in a row
@@ -177,7 +179,7 @@ DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum
 LateR     = P0X+7       ; a long note was caught late: row, bit 6 = by player 2
 ScOfs     = ROWS*7      ; this song's scale: offset in ScaleF, ChordTab, BassF
 SongSd    = ScOfs+1     ; 2 bytes: four digits that the song comes from, see XSeed
-RowMin    = ScOfs+3     ; stop working out rows when the timer is below this
+PadPri    = ScOfs+3     ; FLICK: for CTRLPF, which paddle is in front now
 WaveC     = ScOfs+4     ; composer's wave * 8
 GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern;
                         ; bits 6 and 7: how loud, 0 = loud to 3 = very soft
@@ -400,17 +402,23 @@ Progs{1}   .byte 0,1,2,3           ; in C: C  Am F  G
         endm
 
 ; --- the same bytes sit in every bank, so switching is safe -----------
-STUBS   = $FF88
-CallM   = STUBS                 ; bank 1 calls bank 6, Y = what
-CallDia = STUBS+10                 ; bank 0: the white ball
-CallX   = STUBS+20              ; bank 1 calls bank 4, Y = what
-VS_OS   = 33                    ; overscan time with two scores
-CallDg1 = STUBS+30              ; bank 1 calls the score display in bank 2
-CallDig = STUBS+52                 ; bank 0 calls the final score in bank 2
-CallCmp = STUBS+62              ; bank 1 calls the composer in bank 3
+STUBS   = $FF7E
+CallPad = STUBS                 ; bank 0 calls bank 6: the paddles
+CallM   = STUBS+10              ; bank 1 calls bank 6, Y = what
+CallDia = STUBS+20                 ; bank 0: the white ball
+CallX   = STUBS+30              ; bank 1 calls bank 4, Y = what
+VS_OS   = 27                    ; two scores: time below and above the picture
+VS_VB   = 30
+CallDg1 = STUBS+40              ; bank 1 calls the score display in bank 2
+CallDig = STUBS+62                 ; bank 0 calls the final score in bank 2
+CallCmp = STUBS+72              ; bank 1 calls the composer in bank 3
         mac BANK_ENDS
-        org {1}+$F88
+        org {1}+$F7E
         rorg STUBS
+        sta $FFFA
+        jsr PadMove
+        sta $FFF4
+        rts
         sta $FFFA
         jsr Extra6
         sta $FFF5
@@ -573,13 +581,12 @@ BtnLft  sta Temp
         beq VbTime
         cmp #S_FINAL
         beq VbTime
-        ldy #24                 ; two scores: more time for the game
-VbTime  lda #0
+        ldy #VS_VB              ; two scores: more time for the game
+VbTime  lda INTIM               ; see the timer note in the overscan part
+        lda #0
         sta WSYNC
-        sta VSYNC
-
-        lda INTIM               ; see the timer note in the overscan part
-        sty TIM64T
+        sty TIM64T              ; first of all: the wait for it ends just before
+        sta VSYNC               ; the end of a line
         lda Playing
         beq PosTit
         cmp #S_FINAL
@@ -636,18 +643,49 @@ PosDone
         beq VbDone              ; picture where Rows writes
         cmp #S_FINAL
         beq VbFinal
+        cmp #S_PLAY             ; two scores: the paddles move here, there is
+        bne VbRows              ; more time than below the picture
+        lda RD+Two
+        bpl VbRows
+        lda RowAt
+        pha
+        jsr CallPad
+        pla
+        sta RowAt
+VbRows
+        if FLICK                ; where the paddles overlap, one is in front in
+        ldx #%00100100          ; one picture and the other in the next
+        lda RD+Two
+        beq VbPri
+        lda Frame
+        lsr
+        bcc VbPri
+        lda PadTop              ; (elsewhere nothing flickers)
+        clc
+        adc PadH
+        cmp RD+PadTop2
+        bcc VbPri
+        lda RD+PadTop2
+        clc
+        adc PadH2
+        cmp PadTop
+        bcc VbPri
+        ldx #%00100000
+VbPri   txa
+        sta WR+PadPri
+        endif
         jsr RowsVB              ; HMCLR must not follow HMOVE closely: that
 VbDone  sta HMCLR               ; would cancel the fine positioning
-        lda RD+RobE             ; or a computer looks now, see GameDone
+        lda INTIM               ; time for a computer to look? Ask this first:
+        cmp #15                 ; there may hardly be any
+        bcc WaitVB
+        cmp #40                 ; (ran out)
+        bcs WaitVB
+        lda RD+RobE
         bpl WaitVB
         lda RD+Comp
         and #3
         beq WaitVB
-        lda INTIM
-        cmp #40                 ; (ran out)
-        bcs WaitVB
-        cmp #20
-        bcc WaitVB
         ldy #1
         jsr CallDia
         jmp WaitVB
@@ -799,12 +837,7 @@ NoLook  lda INTIM
         cmp #40
         bcs WaitOS
         jsr RowsIni
-        lda INTIM
-        cmp #ROW_TIME+3
-        bcc WaitOS
-        lda #ROW_TIME
-        sta WR+RowMin
-        jsr RowsLp
+        jsr RowTime
 WaitOS  lda INTIM
         beq WaitOSx
         cmp #40                 ; (ran out: it goes on from 255)
@@ -842,17 +875,32 @@ Empty   sta WR+MOn,x            ; A = 0
         bmi RowsX
         lda Kind,x
         beq Empty
-        bne RowSome
+        bne RowTime
 RowNext dex
         bmi RowsX
 RowTime lda INTIM               ; time for another one?
-        cmp RD+RowMin
-        bcc RowsX
+        cmp #10
+        bcc RowTim1
         cmp #40                 ; (ran out)
-        bcs RowsX
+        bcc RowsLp
+RowsX   stx RowAt
+        rts
+RowTim1 ldy #16                 ; not for the slowest: it depends on what it is
+        lda Kind,x
+        beq RowTimE
+        bmi RowTim2
+        and #15
+        tay
+RowTim2 lda INTIM
+        cmp RowNeed,y
+        bcs RowsLp
+        bcc RowsX
+RowTimE lda INTIM               ; empty: all the empty ones after it, too
+        cmp EmpNeed,x
+        bcc RowsX
 RowsLp  lda Kind,x
         beq Empty
-RowSome and #15
+        and #15
         cmp #K_BAR
         bcc RowRun
         jmp RowSpec
@@ -873,12 +921,16 @@ RowDrop clc
         bne RowGone
 RowKill lda #0
         sta Kind,x
-        beq Empty
-RowsX   stx RowAt
-        rts
-RowsVB  lda #11                 ; (short of time: what is left keeps the
-        sta WR+RowMin           ; picture of the last frame)
-        ldx RowAt
+EmptyX  sta WR+MOn,x            ; A = 0: nothing in this row
+        lda NoneLo,x
+        sta WR+ShL,x
+        jmp RowNext
+; timer ticks that a row may take, by its kind;
+; 16 = a long note that a paddle takes in, or a loose block
+RowNeed .byte 5, 4,4,4,5,    7,  4, 4,  4,  4,   5,   5,    6,    5,   6,    5, 10
+EmpNeed .byte 2,3,3,4,4,4,5,5,6,6,7 ; and by its row, if it is empty
+RowsVB  ldx RowAt               ; (short of time: what is left keeps the
+                                ; picture of the last frame)
         bpl RowTime
         cpx #$FE
         bne RowsRts
@@ -961,7 +1013,7 @@ RowFour lda PTab+17,y           ; fourth ball: missile copies 16 along
         sta WR+MOn,x
         bne RowPut
 Hidden  lda #0
-        jmp Empty
+        jmp EmptyX
 
 RowSpec beq RowBarJ
         cmp #K_CHO
@@ -1048,7 +1100,7 @@ RowX    cpy #160                ; one block at x = Y
         jsr PutSolo
         jmp RowNext
 RowHide lda #0
-        jmp Empty
+        jmp EmptyX
 
 ; --- blocks with a motion of their own: a table gives x for every pixel
 ;     of the music clock. Missed ones go on at normal speed. ----------
@@ -1195,7 +1247,7 @@ BarIn   lda Temp2               ; --- still coming: cut it off at the right
         sta Temp3
 BarInP  jmp BarPut
 BarHid  lda #0
-        jmp Empty
+        jmp EmptyX
 BarHere pha                     ; --- at the paddle, and nobody has hit it yet
         lda Kind,x
         bmi BarTst
@@ -1300,7 +1352,7 @@ BarGone lda Kind,x              ; the tail is gone too
         sta Dec0
 BarGon1 lda #0
         sta Kind,x
-        jmp Empty
+        jmp EmptyX
 
 ; --- a long note that was hit: the paddle takes it in. What is left in its
 ;     last step is one block, and that bounces off. So it does when the
@@ -1617,7 +1669,7 @@ SndSkip
         cmp #15-LEAD
         beq GameX
 GameRob lda Phase               ; once a step, a computer looks what to do
-        cmp #5                  ; (bank 0 finds the time, see VbDone)
+        cmp #6                  ; (bank 0 finds the time, see VbDone)
         bne GameDsp
         lda RD+RobE
         ora #$80
@@ -1628,7 +1680,7 @@ GameDsp lda Playing             ; the score display: first the digits, then the
         cmp #S_PLAY             ; picture, all at once so that it never shows a
         bne GameDig             ; mix. During a song in the two frames of a step
         lda Phase               ; that have most time.
-        cmp #5
+        cmp #6
         bne GameNoD
         lda INTIM               ; (none left: in the next step)
         cmp #10
@@ -1655,7 +1707,7 @@ GameNo2
         cmp #S_PLAY
         beq GameX
 GameCol lda INTIM               ; no time: the colours can wait a frame
-        cmp #6
+        cmp #11
         bcc GameX
         cmp #60
         bcs GameX
@@ -1768,8 +1820,14 @@ InTitle ldy #12                 ; bank 4 looks at the switches
         jmp ReadPad
         endif
         jmp StartSong           ; enough work for this frame
-ReadPad ldy #5                  ; bank 6 moves the paddles
+ReadPad lda RD+Two              ; bank 6 moves the paddles. With two scores
+        bpl ReadPd              ; bank 0 sees to it during a song
+        lda Playing
+        cmp #S_PLAY
+        beq ReadPdX
+ReadPd  ldy #5
         jmp CallM
+ReadPdX rts
 
 
 ; ======================================================================
@@ -1837,9 +1895,11 @@ ClkVs3  sec
         sbc #1
         cmp #3
         beq ClkCmp
+        cmp #6                  ; (two scores: in frame 7, see GrvPick)
+        beq ClkGrv
 ClkNewC cmp #4
         bne ClkNew2
-        ldy #7                  ; the song's speed
+ClkGrv  ldy #7                  ; the song's speed
         jsr CallM
         jmp ClkSub
 ClkNew2 cmp #3                  ; compose one frame later, to share the load,
@@ -1887,7 +1947,7 @@ RtStay  rts
         dec Timer
         bne BtX
         jmp NewGame             ; back to the title; the score stays
-BtSong  lda Playing             ; the code of the song you just finished stays
+BtSong                          ; the code of the song you just finished stays
         cmp #S_CARD             ; as long as you hold SELECT
         bne BtSong1
         lda SWCHB
@@ -1921,7 +1981,6 @@ Tally   ldx Note
         bcs TallyEnd
         lda #3                  ; three blocks
         sta Kind,x
-        lda #3
         sta Dist,x
         jsr PlayNote
         inc Note
@@ -2334,11 +2393,12 @@ DiagLst lda #0                  ; an arc ball bounces away: like a diagonal one
 HitRow  cpy #K_BAR
         bne HitRun
         ldy #4
-        jsr CallX
+HitCall jsr CallX
         jmp HitCnt
 HitRun  cpy #K_SPLIT
         bne HitRunA
-        jmp HitSpl
+        ldy #0
+        beq HitCall
 HitRunA
         cpy #K_FAST             ; all the single ones
         bcs HitFly
@@ -2433,8 +2493,8 @@ VNew    lda #0
         ldy Pend
         ldx PendRow
         sta Pend
-; note in row X, kind Y
-VLoad   lda #0
+; note in row X, kind Y; A = 0
+VLoad
         sta WR+VThis
         tya
         sta WR+VKind
@@ -2447,9 +2507,16 @@ VWin    lda RD+VKind
 VWinNo  rts
         sta Temp3
         and #15                 ; a split takes long: not in a full frame, the
-        cmp #K_SPLIT            ; next one will do
+        cmp #K_SPLIT            ; next one will do. Nor does a chord start in a
+        beq VWinT               ; full first frame, nor an arc ball
+        cmp #K_DIAG
+        beq *+4
+        cmp #K_BAR
         bne VWinOk
-        lda INTIM
+        ldy Phase
+        dey
+        bne VWinOk
+VWinT   lda INTIM
         cmp #20
         bcc VWinNo
 VWinOk
@@ -2559,14 +2626,12 @@ VAwayA  lda RD+VStep            ; for both: bit 0, a second one: bit 1
 VAwayO  ora RD+VStep
         sta WR+VStep
 VAwayB  jsr Miss
-        lda #0
+VAwayC  lda #0
         sta WR+VKind
         rts
 VClosed ora RD+VGot
         sta WR+VGot
-        lda #0
-        sta WR+VKind
-        rts
+        jmp VAwayC
 
 VSettle lda RD+VStep            ; did anything get away?
         beq VSetR
@@ -2621,10 +2686,6 @@ LateRng sta Dec0
         pla
         tax
         jmp Credit
-
-HitSpl  ldy #0
-        jsr CallX
-        jmp HitCnt
 
 Miss    lda Pend
         cmp #K_DIAG
@@ -5098,8 +5159,12 @@ FrmPut  lda Temp4
 FrmNoJ
 FrmNo   ldy Temp3
         iny
+        lda INTIM               ; no time to look any further?
+        cmp #13
+        bcc FrmOne
         cpy #7
         bcc FrmTry
+FrmOne
         ldx Temp
         lda #1
         sta Kind,x
@@ -5185,7 +5250,7 @@ MidUp   inx
         beq MidEnd
 MidUpNo ldy Temp4
         lda INTIM               ; (time to look any further?)
-        cmp #9
+        cmp #12
         bcs MidUp
         cmp #5
         bcc MidEnd
@@ -5193,7 +5258,7 @@ MidUpNo ldy Temp4
         bpl MidUp
         bmi MidEnd
 MidNo   lda INTIM               ; no time to look any further?
-        cmp #11
+        cmp #13
         bcc MidNone
         cmp #60
         bcs MidNone
@@ -6424,7 +6489,18 @@ XSet    lda RD+DiagS
 SetLst  lda RD+DiagS
         and HitBit,x
         beq SetCome
-SetOut  jsr DiaPos
+SetOut  txa                     ; how far has it come?
+        clc
+        adc DiagD
+        eor #$FF
+        clc
+        adc #1
+        asl
+        asl
+        asl
+        asl
+        adc Sub                 ; carry is clear
+        sta Temp5
         ldy #20                 ; all of them are gone?
         lda RD+DiagS
         and #$70
@@ -7379,8 +7455,17 @@ FldTwo  lda PadTop
         clc
         adc PadH2
         MASK_PTR K2End,MaskOff
+        if FLICK
+        lda #0
+        else
         lda #%00010100          ; bits 1 to 4: who is in front, 4 lines each
-FldPads ldx #%00100100          ; the ball 4 pixels wide, in front of the notes
+        endif
+FldPads
+        if FLICK
+        ldx RD+PadPri
+        else
+        ldx #%00100100          ; the ball 4 pixels wide, in front of the notes
+        endif
         sta WSYNC
         sta PadGfx
         sta Temp5
@@ -7900,7 +7985,17 @@ GrvX    rts
 Chord6  CHORD_SUB 6
 
 ; Once a step: which of the patterns for the next one?
-GrvPick ldx RD+Style
+GrvPick lda RD+Two              ; two scores: frame 5 is full. In frame 7, if
+        bpl GrvPic2             ; there is one
+        lda Tempo
+        cmp #8
+        lda #5
+        bcc *+4
+        lda #7
+        cmp Phase
+        beq GrvPic2
+        rts
+GrvPic2 ldx RD+Style
         lda BProg               ; every second section has another groove
         and #4
         beq GrvMain

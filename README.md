@@ -59,7 +59,7 @@ at the top (team) or in place of player 2's score (versus). At the start the top
 ## Build
     dasm game.asm -f3 -ogame.bin -Ivcs
 
-Add `-DAUTOPLAY=1` for a build that plays by itself, `-DAUTOPLAY=2` for two players.
+Add `-DAUTOPLAY=1` for a build that plays by itself, `-DAUTOPLAY=2` for two players. `-DFLICK=1` makes two overlapping paddles flicker instead of sharing the lines (a trial).
 `vcs/` holds the standard `vcs.h` and `macro.h` that come with DASM.
 
 ## How it plays
