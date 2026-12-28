@@ -216,9 +216,11 @@ ScoreCol  = Digs+15
 VKind     = Digs+16     ; the note that is being judged: kind, 0 = none
 VRow      = Digs+17
 VThis     = Digs+18     ; who caught it
-VGot      = Digs+19     ; who caught a note in this step
-VStep     = Digs+20     ; bit 0: a note got away, bit 4 and 5: one that player
-                        ; 1 or 2 had to hit alone, bit 6: a new note was due
+VGot      = Digs+19     ; who caught a note in this step; bit 4-7: the row of
+                        ; the first note that got away from both
+VStep     = Digs+20     ; notes that got away: bit 0 one for both, bit 1 a
+                        ; second one (row VRow), bit 4 and 5: one that player
+                        ; 1 or 2 had to hit alone
 ArpM      = Digs+21     ; the notes of a chord that sound: bit 0 = the lowest
 Alive     = Digs+22     ; who is still in
 WallCol2  = Digs+23
@@ -564,21 +566,20 @@ BtnLft  sta Temp
         ora Temp2
         sta WSYNC
         sta WR+BtnOld
-        lda #0
+        ldy #31                 ; time for the lines above the picture
+        lda RD+Two
+        bpl VbTime
+        lda Playing             ; (not on the title and final score)
+        beq VbTime
+        cmp #S_FINAL
+        beq VbTime
+        ldy #24                 ; two scores: more time for the game
+VbTime  lda #0
         sta WSYNC
         sta VSYNC
 
         lda INTIM               ; see the timer note in the overscan part
-        lda #31
- 
-        ldx RD+Two
-        bpl VbTimer
-        ldx Playing             ; (not on the title and final score)
-        beq VbTimer
-        cpx #S_FINAL
-        beq VbTimer
-        lda #25                 ; two scores: more time for the game
-VbTimer sta TIM64T
+        sty TIM64T
         lda Playing
         beq PosTit
         cmp #S_FINAL
@@ -2383,10 +2384,11 @@ AddScoJ jmp AddScoX
 HitX    rts
 
 ; ======================================================================
-; Two players, each on their own. Each has to catch every note. When two are
-; due at once, each has to catch one, and both pay if one gets away. Two
-; notes are judged one after the other, in frames 1-3 and 4-6 of the step; a
-; single one has frames 1-4 (the composer may need 2 and 3). In frame 6 whoever missed pays.
+; Two players, each on their own. One of them has to catch each note; both may.
+; When one gets away from both, Settle in bank 2 says who pays. Two notes that
+; are due at once are judged one after the other, in frames 1-3 and 4-5 of the
+; step; a single one has frames 1-4 (the composer may need 2 and 3). In frame 6
+; somebody pays.
 ; ======================================================================
 VJudge  lda Playing
         cmp #S_PLAY
@@ -2406,8 +2408,7 @@ VJud3   cpy #3
         cpy #5
         bcc VLate
         bne HitX
-        jsr VLate
-        jsr VClose
+        jsr VClose              ; (no VLate here: the stack has no room for it)
         jmp VSettle
 VLate   lda RD+PendRow2         ; the last frames: only if there is a second
         bpl VWin                ; one, or a wide block
@@ -2440,15 +2441,6 @@ VLoad   lda #0
         beq HitX
         txa
         sta WR+VRow
-        lda RD+ColL
-        beq VLoad2
-        sty Temp3
-        jsr Owner
-        bne VWin                ; one of them only: see VClose
-VLoad2
-        lda RD+VStep
-        ora #$40
-        sta WR+VStep
 ; is a paddle there now?
 VWin    lda RD+VKind
         bne *+3
@@ -2540,12 +2532,7 @@ VClose  lda RD+VKind
         lda Dist,x
         bne VCloseN
         sta WR+VKind
-        lda RD+PendRow2
-        bpl VCloseR
-        lda RD+VStep
-        and #$BF
-        sta WR+VStep
-VCloseR rts
+        rts
 VCloseN lda #K_SPLIT
 VCloseM sta Pend
         sta Temp3
@@ -2557,7 +2544,18 @@ VCloseM sta Pend
         asl
         asl
         bne VAwayO
-VAwayA  lda #1
+VAwayA  lda RD+VStep            ; for both: bit 0, a second one: bit 1
+        lsr
+        lda #2
+        bcs VAwayO
+        lda RD+VRow             ; the first one's row, for Settle
+        asl
+        asl
+        asl
+        asl
+        ora RD+VGot
+        sta WR+VGot
+        lda #1
 VAwayO  ora RD+VStep
         sta WR+VStep
 VAwayB  jsr Miss
@@ -2570,7 +2568,7 @@ VClosed ora RD+VGot
         sta WR+VKind
         rts
 
-VSettle lda RD+VStep            ; was there anything?
+VSettle lda RD+VStep            ; did anything get away?
         beq VSetR
         ldy #5
         jsr CallDg1
@@ -2870,6 +2868,9 @@ Sound   lda RD+Arp              ; a chord: run through its notes
         beq SndNext             ; frames of a step, they are full
         lda Phase
         cmp #4
+        bcc SndMelJ
+        lda INTIM               ; nor when a new groove has taken the time
+        cmp #11
         bcc SndMelJ
 SndNext ldy #3
         jsr CallX
@@ -3784,7 +3785,7 @@ DigDraw DIG_ROW 0
         lda #0
         sta PF1
         rts
-DigTwo                          ; the wall is on; it stays for three lines
+DigTwo                          ; the wall is on; it stays for four lines
 .N      set 0
         repeat 3
         lda Score+5-.N
@@ -3814,6 +3815,7 @@ DigTwo                          ; the wall is on; it stays for three lines
 .N      set .N+1
         repend
 DigTwo3 sta WSYNC
+        sta WSYNC
         lda #0
         sta PF0
         sta PF1
@@ -3977,38 +3979,116 @@ ColVs4  eor #COL_PAD
 WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
 
 ; Y = 5: the end of a step for two players, each on their own
-; who has to pay?
+; who has to pay for what got away? Of two players
+; - who was busy with another note (hit one in this step, or holds a long one)
+;   does not pay when the other one was not
+; - if neither was, the one farther away from it pays (as far: both)
+; - if both were, both pay
+; A block of one colour is its owner's; who is alone pays for everything.
 Settle  lda #0
         sta Temp3               ; 1 = someone did
+        sta Temp5
+        lda RD+VStep
+        and #3
+        beq SetPay
+        lda #3
+        sta Temp5
+        cmp RD+Alive
+        bne SetPay
+        and RD+VGot
+        sta Temp5
+        ldy #ROWS-1             ; long notes that a paddle takes in
+SetHeld lda Kind,y
+        and #$8F
+        cmp #K_FLY|LONGFLY
+        bne SetHel3
         ldx #1
-VSetLp  lda RD+Alive
+SetHel1 jsr Gap
+        cmp #9
+        bcs SetHel2
+        lda Temp5
+        ora VBit,x
+        sta Temp5
+SetHel2 dex
+        bpl SetHel1
+SetHel3 dey
+        bpl SetHeld
+        lda Temp5
+        beq SetFar0
+        eor #3                  ; the other one; both busy: both
+        bne *+4
+        lda #3
+        sta Temp5
+        bne SetPay
+SetFar0 lda RD+VGot
+        lsr
+        lsr
+        lsr
+        lsr
+        tay
+SetFar  ldx #0
+        jsr Gap
+        sta Temp2
+        inx
+        jsr Gap
+        ldx #3
+        cmp Temp2
+        beq SetFar1
+        dex
+        bcs SetFar1
+        dex
+SetFar1 txa
+        ora Temp5
+        sta Temp5
+        lda RD+VStep            ; and the second one
+        and #2
+        beq SetPay
+        eor RD+VStep
+        sta WR+VStep
+        ldy RD+VRow
+        bpl SetFar              ; always
+SetPay  lda RD+VStep            ; and the owners
+        lsr
+        lsr
+        lsr
+        lsr
+        ora Temp5
+        and RD+Alive
+        sta Temp5
+        ldx #1
+VSetLp  lda Temp5
         and VBit,x
         beq VSetNo
-        lda RD+VStep            ; a block of their colour?
-        and VBit4,x
-        bne VSetPay
-        lda RD+VGot
-        and VBit,x
-        beq VSetMis
-        lda RD+Alive            ; has one. Did another get away?
-        cmp #3
-        bne VSetNo
-        lda RD+VStep
-        lsr
-        bcs VSetPay
-        bcc VSetNo
-VSetMis bit RD+VStep
-        bvs VSetPay
-        bvc VSetNo
-VSetPay jsr VPay
+        jsr VPay
 VSetNo  dex
         bpl VSetLp
         lda Temp3
         beq VSetX
         inc Misses
 VSetX   rts
+; lines between the paddle of player X and row Y, 0 if they touch
+Gap     lda PadTop
+        cpx #0
+        beq *+5
+        lda RD+PadTop2
+        sta Temp
+        lda RowY2,y
+        clc
+        adc #BLOCK_H
+        sec
+        sbc Temp
+        bcs GapBel
+        eor #$FF                ; the paddle is below it
+        adc #1
+        rts
+GapBel  sbc #BLOCK_H
+        bcc Gap0
+        sbc PadH,x
+        bcs GapX
+Gap0    lda #0
+GapX    rts
+RowY2   ROW_LINES
 VBit    .byte 1,2
-VBit4   .byte $10,$20
 
 VPay    lda #1
         sta Temp3
@@ -7263,8 +7343,8 @@ LoudV   .byte 43,35,31,31,35,39,43,51
 
 ; Two players: missile 0 and the ball are the paddles. Where one is in front of
 ; the other they take turns, four lines each: the ball (it is in front) is off
-; where missile 0 is while PadGfx is $FF. It changes three times in each row and
-; once at its start, by Temp5: lines 3 to 6, 7 to 10, 11 to 14, and 15 to 2 of
+; where missile 0 is while bit 1 of PadGfx is set. Temp5 is copied there at the
+; start of each row and shifted three times: lines 3 to 6, 7 to 10, 11 to 14, and 15 to 2 of
 ; the next row. (Lines 0 to 2 and 3 to 4 can only be alike, see below.)
 ; One player: the ball is the paddle, and missile 0 a third white block or a
 ; short note. PadGfx and Temp5: 0.
@@ -7299,7 +7379,7 @@ FldTwo  lda PadTop
         clc
         adc PadH2
         MASK_PTR K2End,MaskOff
-        lda #$FF
+        lda #%00010100          ; bits 1 to 4: who is in front, 4 lines each
 FldPads ldx #%00100100          ; the ball 4 pixels wide, in front of the notes
         sta WSYNC
         sta PadGfx
@@ -7392,8 +7472,7 @@ Place2P sbc #1
         ora INPT2
         bmi F2b
         sty PadRaw
-F2b     lda PadGfx
-        eor Temp5
+F2b     lda Temp5               ; the stripes start again in each row
         sta PadGfx
         iny
         iny
@@ -7454,9 +7533,8 @@ F2c     iny
         lda INPT1,x
         bmi F2d
         sty WR+PadRaw2
-F2d     lda PadGfx
-        eor Temp5
-        sta PadGfx
+F2d     lsr PadGfx              ; (quick: this line has no cycle to spare when
+                                ; all its reads cross a page)
         iny
         lda (Shp),y
         sta GRP1

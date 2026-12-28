@@ -108,9 +108,17 @@ multiplier adds 4 lines; a miss takes them away.
 
 **Two players, a score each:** player 1 (white) has the top score and
 life bar, player 2 the bottom ones. Both paddles are equally thick. They stand in the same
-place and are as wide as the single one; where they overlap they share the lines, four each in turn. Both have to catch every note, and each is judged alone.
-Now and then two notes arrive at the same time: catch one each. If one of the two
-gets away, both pay. A player whose life bar is used up is out until the end of the
+place and are as wide as the single one; where they overlap they share the lines, four each in turn. One of you has to catch each note; whoever touches it scores, so both can.
+Now and then two notes arrive at the same time: catch one each.
+
+When a note gets past both of you:
+
+- the player farther away from it loses energy (both, if you are exactly as far),
+- but if only one of you was busy with another note at that moment, hitting it or holding a
+  long one, the other player loses energy, wherever they were,
+- and if both of you were busy with other notes, both lose energy.
+
+A player whose life bar is used up is out until the end of the
 song, and no more pairs are launched. If the other one reaches the end, both play the
 next song. The game is over when both are out; the final screen shows both scores, marked P1 and P2.
 
@@ -121,7 +129,7 @@ not in.
 **Two colours:** with two players, every third song (level 3, 6, 9 ...) has blocks in two
 colours only, in both modes. Player 1 has an orange paddle and must hit the orange
 blocks, player 2 has a blue one and must hit the blue ones. The other player's paddle
-does nothing to them, and with separate scores only the block's owner pays for a miss. If
+does nothing to them, and with separate scores only the block's owner pays for a miss, wherever the other one is. If
 one player is out, all blocks belong to the other. A long last note is white and for both.
 Player 1's blocks play the melody, player 2's the drums: a kick or snare on the beat,
 other drums in between. The backing beat is thin then.
