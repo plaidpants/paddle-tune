@@ -130,6 +130,8 @@ K_OUT     = 15          ; a part of it on its way out; turns into kind 1
 CHORD     = $40         ; in Kind: the lowest note of a chord
 LOOSE     = $80         ; in Kind: a long note that was missed or left over from
                         ; a chord. It bounces off whatever paddle it meets
+ECHONLY   = 15          ; in EchoS
+ECHASK    = $E0         ; + row: can it echo?
 STACC     = 9           ; Dec0 of a clipped note: gone in 5 or 6 frames
 LONGFLY   = $80         ; in Kind: K_FLY is a long note that the paddle takes in
 OWN2      = $40         ; in Kind, two-colour levels: player 2 has to hit it
@@ -179,7 +181,7 @@ DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum
 LateR     = P0X+7       ; a long note was caught late: row, bit 6 = by player 2
 ScOfs     = ROWS*7      ; this song's scale: offset in ScaleF, ChordTab, BassF
 SongSd    = ScOfs+1     ; 2 bytes: four digits that the song comes from, see XSeed
-MisAt     = ScOfs+3     ; Misses at the last hit
+MisAt     = ScOfs+3     ; Misses at the last hit; bit 7: slower than usual
 WaveC     = ScOfs+4     ; composer's wave * 8
 GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern;
                         ; bits 6 and 7: how loud, 0 = loud to 3 = very soft
@@ -299,8 +301,9 @@ ArcDY   ds 2            ; its movement per frame
 ArcUp   ds 1            ; 0 high arc, 1 lower, 2 downwards
 ArcQ    ds 1            ; composer: beats still taken up by the arc ball
 ArcRow  ds 1            ; composer: row it will be in
-SlowOn  ds 1            ; not 0: slower than usual, after misses
-SpCol   = SlowOn        ; (the title)
+EchoS   ds 1            ; the note that echoes: steps since the hit * 16 + row,
+                        ; or NONE; row ECHONLY: no block, only the sound
+SpCol   = EchoS         ; (the title)
 FlyX    ds 3            ; short notes bouncing away: position, or NONE
 FlyRow  ds 3
 FlyI    ds 1            ; the one shown last
@@ -597,9 +600,9 @@ VbTime  lda INTIM               ; see the timer note in the overscan part
         beq PosTit
         cmp #S_FINAL
         beq PosTit
-        jsr CallObj             ; where player 0 and missile 0 go
         lda #$37                ; player 0 has blocks of 8 pixels, 16 apart
-        sta NUSIZ0
+        sta NUSIZ0              ; (ObEcho may change that)
+        jsr CallObj             ; where player 0 and missile 0 go
         lda RD+P0Y
         cmp #FIELD_H
         bcs PosNo0
@@ -811,7 +814,13 @@ GameDone                        ; time left: start with the next picture
         jsr CallDia
         lda #$FE
         sta RowAt
-NoLook  lda INTIM
+NoLook  lda EchoS
+        cmp #NONE
+        beq EchDone
+        cmp #ECHASK
+        bcc EchDone
+        jmp EchLook
+EchDone lda INTIM
         cmp #6
         bcc WaitOS
         cmp #40
@@ -1585,6 +1594,54 @@ FormTab
         .byte 88,90,92,94,96,99,101,103,105,107,110,112,114,116,119,121
         .byte 124,126,128,131,133,136,138,141,143,146,148,151,154,156,159,161
         .byte 164
+
+; Can the note that was just hit echo? Is it free for 4 steps, or 3 where a
+; phrase ends? This waits for a frame with time for it: the next one, mostly
+EchLook ldy Playing
+        cpy #S_PLAY
+        bne EchLkX
+        ldy INTIM
+        cpy #8
+        bcc EchLkX
+        cpy #40
+        bcs EchLkX
+        and #15
+        tay
+        lda BBar
+        and #1
+        eor #5
+        sta Temp4
+        ldx #ROWS-1             ; (a block that flies away has its position in
+EchLp   lda Kind,x              ; Dist, 20 or more)
+        beq EchNx
+        lda Dist,x
+        beq EchNx
+        cmp Temp4
+        bcc EchNo
+EchNx   dex
+        bpl EchLp
+        lda DiagD               ; while a diagonal block is out, player 0 has no
+        cmp #$80                ; time for the one that hops: sound only
+        beq EchHops
+        tax
+        beq EchSnd
+        bmi EchSnd
+        cmp Temp4
+        bcc EchNo
+EchSnd  ldy #ECHONLY
+        bne EchYes              ; always
+EchNo   ldy #NONE
+        bne EchSet              ; always
+EchHops lda Kind,y              ; the block that hops takes over from the one
+        and #15                 ; that flies away
+        cmp #K_FLY
+        bne EchSnd
+        lda #0
+        sta Kind,y
+EchYes  lda #2
+        sta Dec0
+EchSet  sty EchoS
+EchLkX  jmp EchDone
         echo "Bank 0 left:", STUBS-*
         BANK_ENDS $1000
 
@@ -2392,7 +2449,9 @@ HitCnt  lda #0
         bmi HitX
         tax
 ; player X (0 or 1) has caught a note
-Credit  lda Misses
+Credit  lda RD+MisAt
+        and #$80
+        ora Misses
         sta WR+MisAt
         lda Meter,x
         cmp #ENERGY
@@ -3914,7 +3973,14 @@ NoFlM   lda RD+Two
         lda DiagY
         cmp #FIELD_H
         bcc ColRow
-        ldy BlRow
+        lda EchoS               ; (or the one that hops away)
+        bmi ColBl
+        and #15
+        cmp #ECHONLY
+        beq ColBl
+        tay
+        bpl ColRow
+ColBl   ldy BlRow
         bmi ColOne2
 ColRow
         lda RD+ColR,y
@@ -6658,6 +6724,7 @@ ClearX
         sta FlyX
         sta FlyX+1
         sta FlyX+2
+        sta EchoS
         sta WR+Arp
         sta WR+LateR
         sta WR+ChRow
@@ -6715,7 +6782,6 @@ StColY  and RD+Two              ; (at least bit 6)
         sta Event2
         sta ArcQ
         sta Misses
-        sta SlowOn
         sta WR+MisAt
         sta Streak
         sta Streak+1
@@ -6785,6 +6851,11 @@ TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
 ; ScaleF). In soft parts a note goes on from the last one, and so does the next
 ; part of a bending block; other long notes start low
 XNote   sta WR+Drum0
+        ldy EchoS               ; an echo ends here, and nothing slides from it
+        lda #NONE
+        sta EchoS
+        iny
+        bne SlurNo
         lda Vol0                ; is the last one still there?
         cmp #8
         bcc SlurNo
@@ -6874,7 +6945,8 @@ SlurSt2 sta WR+ArpI
         tay
         lda BBar
         cmp StacBar,y
-        bne LenSoft
+        beq *+5
+        jmp LenEcho
         lda BStep
         cmp #8
         bcs LenSoft
@@ -6889,7 +6961,7 @@ SlurSt2 sta WR+ArpI
         cpy #4
         bcc LenStac
 LenOne  lda INTIM               ; is another note due in the next two steps?
-        cmp #11                 ; (if there is time to look)
+        cmp #12                 ; (if there is time to look)
         bcc LenSoft
         lda DiagD
         beq LenLook
@@ -6936,6 +7008,44 @@ LenStac lda #STACC
 StacBar .byte 2,4,6,NONE        ; third bar of the verse, first or third of the chorus
 ; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
 StacSty .byte 1,1,1,1,1,0,0,1,0,1
+; Echo: in the verses of half of the songs, a note with a gap after it
+; comes back 3 and 6 steps later, much softer each time (EchoVol in bank
+; 6). Its block hops away (ObEcho in bank 7)
+LenEcho
+        if RATE
+        jmp LenSoft             ; (no room for it in bank 6)
+        endif
+        tya
+        lsr
+        bcc LenEchX
+        lda BBar
+        cmp #4
+        bcs LenEchX
+        lda RD+ColL
+        ora RD+DrumL
+        bne LenEchX
+        ldy Pend                ; single ones, and the last one of a set
+        cpy #K_DIAG
+        bne LenEch0
+        lda ArcMode
+        bne LenEchX
+        lda RD+DiagS
+        and #3
+        clc
+        adc DiagD
+        beq LenEch1
+        bpl LenEchX
+        bmi LenEch1
+LenEch0 dey
+        beq LenEch1
+        cpy #K_FAST-1
+        bcc LenEchX
+        cpy #K_SPLIT-1
+        bcs LenEchX
+LenEch1 txa                     ; EchLook sees next frame if it can be
+        ora #ECHASK
+        sta EchoS
+LenEchX jmp LenSoft
 ; by Pend, as in Kind: 0 = held
 DecTab  .byte 2, 2, 2, 2, 2,    0,  2, 2,  0,  2,   2,   2,    0,    2,   2,    2
 ; volume * 4 + 3 for each half of a bar: verse, chorus
@@ -7441,7 +7551,31 @@ PadPlus .byte 0,4,8,12                  ; more for each multiplier
 
 ; What the backing track plays in this step. Temp = drum (place in DrCV) or 0,
 ; Temp2 = bass note (as in ScaleF) or 0
-Groove  lda RD+GrvNow
+Groove
+        if RATE = 0
+        lda EchoS
+        bmi GrvEch0
+        clc
+        adc #$10
+        bpl *+4
+        lda #NONE               ; it has gone
+        sta EchoS
+        lsr
+        lsr
+        lsr
+        lsr
+        tay
+        lda EchoVol,y           ; (after NONE: 15)
+        beq GrvEchX
+        sta Vol0
+        lda #1
+        sta Dec0
+        bne GrvEchX             ; always
+GrvEch0 lda #NONE               ; (too late for one that had to wait)
+        sta EchoS
+GrvEchX
+        endif
+        lda RD+GrvNow
         tay
         asl
         asl
@@ -7656,6 +7790,10 @@ FliShow sta BlX
         sta BlRow
         rts
 
+        if RATE = 0
+; how loud the echo starts (volume * 4 + 3), by the steps since the hit
+EchoVol .byte 0,0,0,15,0,0,7,0, 0,0,0,0,0,0,0,0
+        endif
 GrvPat  .byte 0,0,1,2,3,2,3,4
 DrumNo  .byte 0,cKick2-DrCV,cSnar2-DrCV,cHat-DrCV,cClap-DrCV,cTomH-DrCV,cTomM-DrCV,cTomL-DrCV,cOpen-DrCV,cRim-DrCV,cBell-DrCV,cCrash-DrCV,cKick-DrCV,cSnare-DrCV
 BarTab6 .byte 16,16,16,12,16,16,12,16,12,16 
@@ -8519,21 +8657,25 @@ DriftX  rts
 ; up to 6 frames per beat on level 1 and 1 on levels 10 and 11, until somebody
 ; has hit 4 in a row. As with all changes here: 1 frame per beat and beat
 DrfMiss sta Temp                ; what the song wants
+        lda RD+MisAt
+        and #$7F
+        sta Temp2
         lda Misses
         sec
-        sbc RD+MisAt
+        sbc Temp2
         cmp #2
-        ldx #1
+        lda #$80
         bcs DrfSlow
         lda Streak
         ora Streak+1
         cmp #4
-        dex
+        lda #0
         bcs DrfSlow             ; back to normal
-        ldx SlowOn              ; as it was
-DrfSlow stx SlowOn
-        dex
-        bne DrfFast
+        lda RD+MisAt            ; as it was
+        and #$80
+DrfSlow ora Temp2
+        sta WR+MisAt
+        bpl DrfFast
         lda #12
         sec
         sbc Level
@@ -8907,8 +9049,14 @@ XObj    lda #HIDDEN
         bne ObArc
         lda DiagD
         cmp #$80
-        beq ObArc
+        beq ObNone
         jmp XSet
+ObNone  lda EchoS
+        bmi ObArc
+        and #15
+        cmp #ECHONLY
+        beq ObArc
+        jmp ObEcho
 ObArc   jsr XDiag
         lda DiagY
         cmp #FIELD_H
@@ -9449,6 +9597,66 @@ ArcH
         .byte 44,43,42,41,40,39,38,37,37,36,35,34,33,32,31,30
         .byte 29,28,27,26,26,25,24,23,22,21,20,19,18,17,16,15
         .byte 14,13,12,11,10,9,9,8,7,6,5,4,3,2,1,0
+; the block of a note that echoes: it hops on as fast as it came, 3 steps for
+; each hop, so it lands with the echo. Each hop is lower and the block narrower
+ObEcho  ldx BBar                ; (no steps are counted in the closing bars)
+        cpx #8
+        bcs ObEchEn
+        lda EchoS
+        and #$F0
+        clc
+        adc Sub
+        ldy RD+Two              ; two scores: the step is counted a frame later
+        bpl ObEch1
+        ldy Phase
+        bne ObEch1
+        adc #16
+ObEch1  tax                     ; pixels from the paddle
+        ldy #0
+ObEch2  cmp #48
+        bcc ObEch3
+        sbc #48
+        iny
+        bne ObEch2              ; always
+ObEch3  sta Temp
+        txa
+        clc
+        adc EchDx,y
+        sta DiagX
+        lda EchSiz,y
+        sta NUSIZ0
+        lda Temp
+        lsr
+        tax
+        lda EchHop,x
+        dey
+        bmi ObEch4
+        lsr
+        dey
+        bmi ObEch4
+        lsr
+ObEch4  sta Temp
+        lda EchoS
+        and #15
+        tax
+        lda RowY7,x
+        cpx #ROWS-2             ; the top two rows: downwards
+        bcs ObEch5
+        sbc Temp                ; carry is clear: a line higher
+        jmp ObEch6
+ObEch5  clc
+        adc Temp
+ObEch6  sta DiagY
+        jsr ObOne
+        lda #NO_DIAG
+        sta DiagY
+        rts
+ObEchEn lda #NONE
+        sta EchoS
+        jmp ObArc
+EchDx   .byte HIT_X,HIT_X+2,HIT_X+4
+EchSiz  .byte $37,$35,$30       ; 8, 4 and 2 pixels wide
+EchHop  .byte 1,4,7,9,11,13,14,15,16,17,18,18,18,18,17,16,15,14,13,11,9,7,4,1
 RowY7   ROW_LINES
 HitBit7 .byte $10,$20,$40,$40,$40
         ARC_SPEED 7

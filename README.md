@@ -233,6 +233,12 @@ The rules come from counting the staccato dots in the first violin part (or righ
 Beethoven: 12 of 100 notes in the middle movement, in 25 of 100 bars, mostly in groups of 1 to 3, nearly always followed by a
 longer note, a slur or a rest, on short notes and hardly ever on long ones. Repeated notes get no more of them than others. `STACC` is how fast they fade.
 
+**Echo** (`LenEcho` in `XNote`, `EchLook`, `EchoVol` in `Groove`, `ObEcho`): in the verses of half of the songs (the last digit of the
+code plus the level minus 1 is odd), a note with a gap after it comes back 3 steps later at a quarter to half of its loudness, and
+once more, softer still, after 6. A new hit ends it. Its block hops away in the color of its row, lower and narrower
+with each hop, and lands when the echo sounds. A diagonal block echoes without the hops. To switch it off, put
+`jmp LenSoft` after the label `LenEcho`.
+
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
 kit from `sound-test/`.
