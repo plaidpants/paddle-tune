@@ -8755,8 +8755,12 @@ Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         ds 256,$FF              ; the extra RAM sits here
 
 ; ======================================================================
-; BANK 7: the help screen, part of the title. 13 lines of 12 letters, drawn with
-; both players in three copies each. What the switches say now is bright.
+; BANK 7: the help screen, part of the title: two pages of 14 lines, 12 letters
+; each, drawn with both players in three copies each. First the console's
+; controls, then Stella's keys. What the switches say now is bright.
+;
+; On a console the second player's switch must be on A to turn the paddle the same
+; way as the first one on B; for Stella's up key B is right.
 ; ======================================================================
 HLine   = Temp
 HRow    = Temp2
@@ -8790,7 +8794,13 @@ Help    lda #0                  ; bank 2 has set the timer
         sta ENABL
         sta HLine
         sta HRow
-        jsr HClear
+        bit SpT                 ; the second half: page 2
+        bvc HPage1
+        lda #14
+        sta HLine
+        lda #14*5
+        sta HRow
+HPage1  jsr HClear
         lda #3
         sta NUSIZ0
         sta NUSIZ1
@@ -8830,16 +8840,19 @@ HRowLp  HELP_LN
         jsr HClear
         inc HLine
         lda HLine
-        cmp #13
-        beq *+5
+        cmp #14
+        beq HDone
+        cmp #28
+        beq HDone
         jmp HLoop
+HDone
         lda #0
         sta VDELP0              ; as the game wants them
         sta HMCLR
         lda #$30
         sta NUSIZ1
         lda Frame               ; and then a demo
-        and #3
+        and #7                  ; (8 seconds each)
         bne HWait
         inc SpT
         bne HWait
@@ -8872,104 +8885,209 @@ HDiv    sbc #15
         sta RESP0,x
         rts
 
-HGap    .byte 1,1,1,5,1,1,1,5,1,1,5,1,1
+HGap    .byte 1,1,1,1,1,2,1,1,2,1,1,2,1,1
+        .byte 1,1,1,1,1,2,1,1,2,1,1,2,1,1
 ; bright if the switches in HMask are as in HVal
-HMask   .byte 0,0,0,0,8,8,0,0,64,64,0,128,128
-HVal    .byte 0,0,0,0,8,0,0,0,0,64,0,0,128
-HCol    .byte $0E,$0E,$0E,$9C,$1E,$1E,$0E,$9C,$1E,$1E,$9C,$1E,$1E
-; CLICK    1P 
-; 4 KEY    2P 
-; F1    LEVEL 
-; TWO PLAYERS 
-; F3 VERSUS   
-; F4 TEAM     
-; 4  CPU/HUMAN
-; P1 PADDLE   
-; F6 NORMAL   
-; F5 REVERSED 
-; P2 PADDLE   
-; F8 NORMAL   
-; F7 REVERSED 
+HMask   .byte 0,0,0,0,0,0,8,8,0,64,64,0,128,128
+        .byte 0,0,0,0,0,0,8,8,0,64,64,0,128,128
+HVal    .byte 0,0,0,0,0,0,8,0,0,0,64,0,128,0
+        .byte 0,0,0,0,0,0,8,0,0,0,64,0,0,128
+HCol    .byte $CA,$0E,$0E,$0E,$0E,$9C,$1E,$1E,$9C,$1E,$1E,$9C,$1E,$1E
+        .byte $CA,$0E,$0E,$0E,$0E,$9C,$1E,$1E,$9C,$1E,$1E,$9C,$1E,$1E
+; CONSOLE        STELLA KEYS
+; P1 BUTTON 1P   CLICK     1P
+; P2 BUTTON 2P   4 KEY     2P
+; AGAIN  HUMAN   AGAIN  HUMAN
+; SELECT LEVEL   F1     LEVEL
+; TWO PLAYERS    TWO PLAYERS
+; COLOR VERSUS   F3    VERSUS
+; B/W     TEAM   F4      TEAM
+; L DIFFICULTY   P1 PADDLE
+; B  P1 NORMAL   F6    NORMAL
+; A P1 REVERSE   F5   REVERSE
+; R DIFFICULTY   P2 ARROWS
+; A  P2 NORMAL   F8   UP = UP
+; B P2 REVERSE   F7 UP = DOWN
 ; five rows for each of the lines above, two letters in a byte
         align 256
-HelpC0  .byte $E8,$88,$88,$88,$EE
+HelpC0
+        .byte $EE,$8A,$8A,$8A,$EE
+        .byte $E4,$AC,$E4,$84,$8E
+        .byte $EE,$A2,$EE,$88,$8E
+        .byte $4E,$A8,$EA,$AA,$AE
+        .byte $EE,$88,$EC,$28,$EE
+        .byte $EA,$4A,$4E,$4E,$4A
+        .byte $EE,$8A,$8A,$8A,$EE
+        .byte $C2,$A2,$C4,$A8,$C8
+        .byte $80,$80,$80,$80,$E0
+        .byte $C0,$A0,$C0,$A0,$C0
+        .byte $40,$A0,$E0,$A0,$A0
+        .byte $C0,$A0,$C0,$A0,$A0
+        .byte $40,$A0,$E0,$A0,$A0
+        .byte $C0,$A0,$C0,$A0,$C0
+        .byte $EE,$84,$E4,$24,$E4
+        .byte $E8,$88,$88,$88,$EE
         .byte $A0,$A0,$E0,$20,$20
+        .byte $4E,$A8,$EA,$AA,$AE
         .byte $E4,$8C,$C4,$84,$8E
         .byte $EA,$4A,$4E,$4E,$4A
         .byte $EE,$82,$CE,$82,$8E
         .byte $EA,$8A,$CE,$82,$82
-        .byte $A0,$A0,$E0,$20,$20
         .byte $E4,$AC,$E4,$84,$8E
         .byte $EE,$88,$CE,$8A,$8E
         .byte $EE,$88,$CE,$82,$8E
         .byte $EE,$A2,$EE,$88,$8E
         .byte $EE,$8A,$CE,$8A,$8E
         .byte $EE,$82,$C2,$82,$82
-HelpC1  .byte $EE,$48,$48,$48,$EE
+        align 256
+HelpC1
+        .byte $CE,$A8,$AE,$A2,$AE
+        .byte $0C,$0A,$0C,$0A,$0C
+        .byte $0C,$0A,$0C,$0A,$0C
+        .byte $4E,$A4,$E4,$A4,$AE
+        .byte $8E,$88,$8C,$88,$EE
+        .byte $E0,$A0,$A0,$A0,$E0
+        .byte $8E,$8A,$8A,$8A,$EE
+        .byte $A0,$A0,$E0,$E0,$A0
+        .byte $CE,$A4,$A4,$A4,$CE
+        .byte $0E,$0A,$0E,$08,$08
+        .byte $E4,$AC,$E4,$84,$8E
+        .byte $CE,$A4,$A4,$A4,$CE
+        .byte $0E,$0A,$0E,$08,$08
+        .byte $EE,$A2,$EE,$88,$8E
+        .byte $E8,$88,$C8,$88,$EE
+        .byte $EE,$48,$48,$48,$EE
         .byte $AE,$A8,$CC,$A8,$AE
+        .byte $4E,$A4,$E4,$A4,$AE
         .byte $00,$00,$00,$00,$00
         .byte $E0,$A0,$A0,$A0,$E0
-        .byte $0A,$0A,$0A,$0A,$04
-        .byte $0E,$04,$04,$04,$04
-        .byte $0E,$08,$08,$08,$0E
+        .byte $00,$00,$00,$00,$00
+        .byte $00,$00,$00,$00,$00
         .byte $0E,$0A,$0E,$08,$08
-        .byte $0C,$0A,$0A,$0A,$0A
+        .byte $00,$00,$00,$00,$00
+        .byte $00,$00,$00,$00,$00
+        .byte $04,$0A,$0E,$0A,$0A
+        .byte $00,$00,$00,$00,$00
+        .byte $0A,$0A,$0A,$0A,$0E
+        align 256
+HelpC2
+        .byte $E8,$A8,$A8,$A8,$EE
+        .byte $AE,$A4,$A4,$A4,$E4
+        .byte $AE,$A4,$A4,$A4,$E4
+        .byte $C0,$A0,$A0,$A0,$A0
+        .byte $EE,$84,$84,$84,$E4
+        .byte $E8,$A8,$E8,$88,$8E
+        .byte $C0,$A0,$C0,$A0,$A0
+        .byte $00,$00,$00,$00,$00
+        .byte $EE,$88,$CC,$88,$88
+        .byte $40,$C0,$40,$40,$E0
         .byte $0C,$0A,$0C,$0A,$0A
-        .byte $0E,$0A,$0E,$08,$08
-        .byte $0C,$0A,$0A,$0A,$0A
+        .byte $EE,$88,$CC,$88,$88
+        .byte $E0,$20,$E0,$80,$E0
         .byte $0C,$0A,$0C,$0A,$0A
-HelpC2  .byte $A0,$A0,$C0,$A0,$A0
+        .byte $84,$8A,$8E,$8A,$EA
+        .byte $A0,$A0,$C0,$A0,$A0
         .byte $A0,$A0,$40,$40,$40
+        .byte $C0,$A0,$A0,$A0,$A0
         .byte $00,$00,$00,$00,$00
         .byte $E8,$A8,$E8,$88,$8E
-        .byte $EC,$8A,$CC,$8A,$EA
-        .byte $E4,$8A,$CE,$8A,$EA
-        .byte $EA,$AA,$EA,$8A,$8E
-        .byte $4C,$AA,$EA,$AA,$AC
-        .byte $EC,$AA,$AC,$AA,$EA
-        .byte $EA,$8A,$CA,$8A,$E4
-        .byte $4C,$AA,$EA,$AA,$AC
-        .byte $EC,$AA,$AC,$AA,$EA
-        .byte $EA,$8A,$CA,$8A,$E4
-        align 256
-HelpC3  .byte $00,$00,$00,$00,$00
         .byte $00,$00,$00,$00,$00
-        .byte $8E,$88,$8C,$88,$EE
+        .byte $00,$00,$00,$00,$00
+        .byte $4C,$AA,$EA,$AA,$AC
+        .byte $00,$00,$00,$00,$00
+        .byte $0C,$0A,$0C,$0A,$0A
+        .byte $CC,$AA,$CC,$AA,$AA
+        .byte $0A,$0A,$0A,$0A,$0E
+        .byte $E0,$A0,$E0,$80,$80
+        align 256
+HelpC3
+        .byte $E0,$80,$C0,$80,$E0
+        .byte $EE,$4A,$4A,$4A,$4E
+        .byte $EE,$4A,$4A,$4A,$4E
+        .byte $0A,$0A,$0E,$0A,$0A
+        .byte $08,$08,$08,$08,$0E
         .byte $4A,$AA,$E4,$A4,$A4
-        .byte $EA,$8A,$EA,$2A,$EE
-        .byte $A0,$E0,$E0,$A0,$A0
-        .byte $2A,$2A,$4E,$8A,$8A
-        .byte $C8,$A8,$A8,$A8,$CE
-        .byte $A4,$EA,$EE,$AA,$AA
-        .byte $EC,$8A,$CC,$8A,$EA
-        .byte $C8,$A8,$A8,$A8,$CE
-        .byte $A4,$EA,$EE,$AA,$AA
-        .byte $EC,$8A,$CC,$8A,$EA
-HelpC4  .byte $04,$0C,$04,$04,$0E
-        .byte $0E,$02,$0E,$08,$0E
         .byte $AE,$A8,$AC,$A8,$4E
+        .byte $00,$00,$00,$00,$00
+        .byte $EE,$48,$48,$48,$EE
+        .byte $CE,$AA,$AA,$AA,$AE
+        .byte $EA,$8A,$CA,$8A,$E4
+        .byte $EE,$48,$48,$48,$EE
+        .byte $CE,$AA,$AA,$AA,$AE
+        .byte $EA,$8A,$CA,$8A,$E4
+        .byte $0A,$0A,$0C,$0A,$0A
+        .byte $00,$00,$00,$00,$00
+        .byte $00,$00,$00,$00,$00
+        .byte $0A,$0A,$0E,$0A,$0A
+        .byte $08,$08,$08,$08,$0E
+        .byte $4A,$AA,$E4,$A4,$A4
+        .byte $AE,$A8,$AC,$A8,$4E
+        .byte $00,$00,$00,$00,$00
+        .byte $C8,$A8,$A8,$A8,$CE
+        .byte $CE,$AA,$AA,$AA,$AE
+        .byte $EA,$8A,$CA,$8A,$E4
+        .byte $EA,$AA,$AE,$AE,$EA
+        .byte $E0,$A0,$E0,$80,$80
+        .byte $00,$E0,$00,$E0,$00
+        align 256
+HelpC4
+        .byte $00,$00,$00,$00,$00
+        .byte $C0,$A0,$A0,$A0,$A0
+        .byte $C0,$A0,$A0,$A0,$A0
+        .byte $AA,$AE,$AE,$AA,$EA
+        .byte $EA,$8A,$CA,$8A,$E4
         .byte $EC,$8A,$CC,$8A,$EA
-        .byte $E0,$80,$E0,$20,$E0
+        .byte $CE,$A8,$CE,$A2,$AE
+        .byte $EE,$48,$4C,$48,$4E
+        .byte $A8,$A8,$A8,$A8,$EE
+        .byte $CA,$AE,$CE,$AA,$AA
+        .byte $EC,$8A,$CC,$8A,$EA
+        .byte $A8,$A8,$A8,$A8,$EE
+        .byte $CA,$AE,$CE,$AA,$AA
+        .byte $EC,$8A,$CC,$8A,$EA
+        .byte $EA,$8A,$C4,$84,$E4
+        .byte $00,$00,$00,$00,$00
         .byte $00,$00,$00,$00,$00
         .byte $AA,$AE,$AE,$AA,$EA
+        .byte $EA,$8A,$CA,$8A,$E4
+        .byte $EC,$8A,$CC,$8A,$EA
+        .byte $CE,$A8,$CE,$A2,$AE
+        .byte $EE,$48,$4C,$48,$4E
         .byte $E0,$80,$C0,$80,$E0
-        .byte $80,$80,$80,$80,$E0
-        .byte $EE,$88,$EC,$28,$EE
-        .byte $E0,$80,$C0,$80,$E0
-        .byte $80,$80,$80,$80,$E0
-        .byte $EE,$88,$EC,$28,$EE
-HelpC5  .byte $E0,$A0,$E0,$80,$80
-        .byte $E0,$A0,$E0,$80,$80
-        .byte $80,$80,$80,$80,$E0
+        .byte $CA,$AE,$CE,$AA,$AA
+        .byte $EC,$8A,$CC,$8A,$EA
         .byte $E0,$80,$E0,$20,$E0
+        .byte $00,$E0,$00,$E0,$00
+        .byte $CE,$AA,$AA,$AA,$CE
+        align 256
+HelpC5
         .byte $00,$00,$00,$00,$00
-        .byte $00,$00,$00,$00,$00
+        .byte $4E,$CA,$4E,$48,$E8
+        .byte $EE,$2A,$EE,$88,$E8
         .byte $4C,$AA,$EA,$AA,$AA
+        .byte $E8,$88,$C8,$88,$EE
+        .byte $E0,$80,$E0,$20,$E0
+        .byte $AE,$A8,$AE,$A2,$EE
+        .byte $4A,$AE,$EE,$AA,$AA
+        .byte $EA,$4A,$44,$44,$44
+        .byte $48,$A8,$E8,$A8,$AE
+        .byte $EE,$88,$EC,$28,$EE
+        .byte $EA,$4A,$44,$44,$44
+        .byte $48,$A8,$E8,$A8,$AE
+        .byte $EE,$88,$EC,$28,$EE
+        .byte $E0,$80,$E0,$20,$E0
+        .byte $4E,$CA,$4E,$48,$E8
+        .byte $EE,$2A,$EE,$88,$E8
+        .byte $4C,$AA,$EA,$AA,$AA
+        .byte $E8,$88,$C8,$88,$EE
+        .byte $E0,$80,$E0,$20,$E0
+        .byte $AE,$A8,$AE,$A2,$EE
+        .byte $4A,$AE,$EE,$AA,$AA
         .byte $00,$00,$00,$00,$00
+        .byte $48,$A8,$E8,$A8,$AE
+        .byte $EE,$88,$EC,$28,$EE
         .byte $00,$00,$00,$00,$00
-        .byte $C0,$A0,$A0,$A0,$C0
-        .byte $00,$00,$00,$00,$00
-        .byte $00,$00,$00,$00,$00
-        .byte $C0,$A0,$A0,$A0,$C0
+        .byte $AE,$AA,$AE,$A8,$E8
+        .byte $AC,$AA,$EA,$EA,$AA
         echo "Bank 7 left:", STUBS-*
         BANK_ENDS $8000

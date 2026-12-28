@@ -7,48 +7,51 @@ one you hit plays a note. The game composes a new song each time and launches th
 
 | | |
 |---|---|
-| ![Title screen](screenshots/title.png) | ![Help page](screenshots/help-page.png) |
-| ![One player](screenshots/one-player.png) | ![Bending block](screenshots/bending-block.png) |
+| ![Title screen](screenshots/title.png) | ![One player](screenshots/one-player.png) |
+| ![Bending block](screenshots/bending-block.png) | ![Quick notes](screenshots/quick-notes.png) |
 | ![Two players, a score each](screenshots/two-players.png) | ![Two-color level](screenshots/two-colors.png) |
-| ![Quick notes](screenshots/quick-notes.png) | ![Music test](screenshots/music-test.png) |
 
-## Play in Stella
-Open `game.bin`. Stella detects the paddle controller by itself. Click to start; F2 is RESET.
-On the title screen, F1 (SELECT) picks the level to start at, 1 to 20. Left alone, the title shows
-the help page after about 8 seconds and then a demo, two players and one player in turn; click to leave it. F1 also works in the first seconds of the demo ROMs.
+## Controls
+Paddle controllers in the left port. In Stella, open `game.bin`; it detects the paddles by itself.
 
-**Help page:** it lists the keys and shows what is set now in yellow: versus (a score each)
-or team (shared), and which way each paddle turns. Press any of F3 to F8 on the title screen and it
-appears at once. Keys are named as in Stella; on a console F1 is SELECT, F3 and F4 the
-colour switch, F5 to F8 the difficulty switches, and the 4 key the second paddle's button.
+| What | Console | Stella |
+|---|---|---|
+| Start, one player | first paddle's button | click or Space |
+| Start, two players | second paddle's button | 4 key |
+| During a two-player game: computer or human as player 2 | second paddle's button | 4 key |
+| Level to start at, 1 to 20 (on the title) | SELECT | F1 |
+| Back to the title | RESET | F2 |
+| Two players, a score each (versus) | TV TYPE on COLOR | F3 |
+| Two players, one score (team) | TV TYPE on B/W | F4 |
+| Player 1's paddle: normal / reversed | left DIFFICULTY on B / A | F6 / F5 |
+| Player 2's paddle: normal / reversed | right DIFFICULTY on A / B | see below |
 
-**With a computer partner:** start the game with the 4 key (the second paddle's
-button). The computer plays the second paddle, which is blue.
+Player 2's switch is the other way round, because Stella's arrow keys turn the second paddle
+the opposite way: there F8 (B, the normal setting) makes the up key go up, F7 (A) down.
+On a console, set the right switch to A so that both paddles turn the same way.
+The game has only been tried in Stella so far, not on a console.
 
-**Two people:** press the 4 key once more during the song. The second paddle turns
-yellow and is yours. Another press gives it back to the computer.
-At the start of a two-player game and after each press the screen says CPU or HUMAN for a moment,
-at the top (team) or in place of player 2's score (versus). At the start the top line also says VERSUS or TEAM.
+**Moving the paddles in Stella**
 
-The console's colour switch picks the mode:
-
-- Colour (F3, the normal setting): each player has a score and a life bar.
-- Black and white (F4): both share one score and one life bar.
-
-Controls for both modes:
-
-- Player 1 (white): the mouse, or the left and right arrow keys. Start: click or Space.
-- Player 2 (yellow, or blue for the computer): the up and down arrow keys. Start: the 4 key.
+- Player 1 (white): the mouse, right for up and left for down, or the left and right arrow keys.
+- Player 2 (yellow, or blue for the computer): the up and down arrow keys.
+- `stella -lc PADDLES_IAXDR game.bin` makes player 1's paddle follow up and down mouse movement.
 - `stella -ma 01 game.bin` gives the second paddle to vertical mouse movement and
   the right button instead.
-- The difficulty switches turn a paddle the other way: F5 and F6 for player 1, F7
-  and F8 for player 2. On a real console, set the right one to A so that both
-  paddles turn the same way.
 
-Mouse, one player:
+**Help pages:** left alone, the title shows two pages after about 8 seconds, first the console's
+controls and then Stella's keys, each for about 8 seconds. What is set now is yellow. Move one of the switches on the title screen
+(F3 to F8 in Stella) and they appear at once. Then a demo follows, two players and one player in turn;
+a paddle button (click) leaves it. SELECT also works in the first seconds of the demo ROMs.
 
-- Default: move the mouse right for up, left for down.
-- Up/down mouse movement: `stella -lc PADDLES_IAXDR game.bin`
+| | |
+|---|---|
+| ![Help page for the console](screenshots/help-console.png) | ![Help page for Stella](screenshots/help-stella.png) |
+
+**Two players:** the computer plays the second paddle at first; it is blue then. Press the second
+paddle's button (4 key) once more during the song and it turns yellow and is yours. Another press gives it back to the computer.
+At the start of a two-player game and after each press the screen says CPU or HUMAN for a moment,
+at the top (team) or in place of player 2's score (versus). At the start the top line also says VERSUS or TEAM.
 
 ## Build
     dasm game.asm -f3 -ogame.bin -Ivcs
@@ -119,21 +122,21 @@ does nothing to them, and with separate scores only the block's owner pays for a
 one player is out, all blocks belong to the other. A long last note is white and for both.
 Player 1's blocks play the melody, player 2's the drums: a kick or snare on the beat,
 other drums in between. The backing beat is thin then.
-To try it at once: on the title press F1 twice (level 3), then the 4 key.
+To try it at once: on the title press SELECT (F1) twice (level 3), then the second paddle's button (4 key).
 
 **All drums:** on every fifth song (level 5, 10, 15, 20) each block you hit plays a drum
 instead of a note. Every row has its own, from the bottom up: kick, low, middle and high
 tom, snare, clap, rim shot, cowbell, closed hat, open hat, crash. The blocks follow the
 beat: mostly kicks and toms on 1 and 3, snare and claps on 2 and 4, hats in between.
 The backing beat is much softer than your hits. There are no long notes, no chords and no bass, and the song ends on a crash.
-To try it at once: on the title press F1 four times (level 5), then click.
+To try it at once: on the title press SELECT (F1) four times (level 5), then the button (click).
 
 **The computer partner** goes for the next note, and for the other one of a pair, but
 sometimes its mind wanders and it misses. Its score does not count as a high score.
 
 **Energy:** the length of the walls. A miss costs 2 of 16 (3 from level 21 on), a hit gives 1 back.
 At the last bit in the middle the next miss ends the game: the bar goes empty, and the final score screen follows; its top line
-shows the high score (red) and the level you reached (blue). Click to go on, or press F1
+shows the high score (red) and the level you reached (blue). Press the button (click) to go on, or SELECT (F1)
 to hear a song again (see Song codes).
 
 **Levels:** each level is one song. It closes with a short melody and one of four
@@ -159,12 +162,12 @@ lists the waves of levels 1 to 10; from level 11 they are picked at random.
 same code gives the same scale, groove, chords and tune. A few single notes may differ,
 because the game puts a note on another row when a block is still in the way.
 
-- After each song its code is shown in green for two seconds. Hold F1 to keep it there.
-- On the final score screen press F1: the code of the last song you finished appears.
-  Press F1 again to sit back and listen: the computer plays it. A click ends that.
-- To enter a code: on the title screen hold F1 and click. The digit that blinks follows the
-  paddle, up for more, and a click goes on to the next one. F1 plays the song for you;
-  a click after the last digit starts a game with that song (the 4 key: with two paddles).
+- After each song its code is shown in green for two seconds. Hold SELECT (F1) to keep it there.
+- On the final score screen press SELECT (F1): the code of the last song you finished appears.
+  Press it again to sit back and listen: the computer plays it. The button (click) ends that.
+- To enter a code: on the title screen hold SELECT (F1) and press the button (click). The digit that blinks follows the
+  paddle, up for more, and the button goes on to the next one. SELECT plays the song for you;
+  the button after the last digit starts a game with that song (the second paddle's button, or 4 key: with two paddles).
   The levels after it are always the same too, so a code also stands for a whole game.
 
 **Scales:** ten, in turn: C major pentatonic, A minor, D dorian, C major, A harmonic minor,
@@ -210,6 +213,8 @@ kit from `sound-test/`.
 
 ## Music test
 `music-test/` has a ROM that plays random songs for you to rate, see its README.
+
+![Music test](screenshots/music-test.png)
 
 ## Tester
 `tester/tester.py` runs the ROM in a simulator with a computer player. It needs
