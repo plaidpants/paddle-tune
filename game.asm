@@ -4839,9 +4839,46 @@ BarA    lda SeedA,x             ; the same seed gives the same rhythm and
         lda SeedA+1,x
         sta Rnd+1
 
-CmpGo   dec Wait
+CmpGo   lda ArcQ
+        bne CmpArc
+        dec Wait
         beq CmpNow
         jmp CmpEnd
+; An arc ball is out: ArcQ counts the steps to its last return. Nothing else is
+; due when it comes back, whatever the groove, and at most one note while it is
+; away: 3 to 5 steps before the return, and near the row where that will be
+CmpArc  dec ArcQ
+        ldx ArcRow
+        lda ArcTo3,x
+        sta Note
+        lda ArcQ
+        and #7
+        beq ArcBack
+        cmp #6
+        bcs CmpArcE
+        cmp #3
+        bcc CmpArcE
+        lda #3                  ; (up to two rows away)
+        sta Tight
+        lda Event2
+        bne CmpNow
+CmpArcE jmp CmpEnd
+ArcBack lda Note
+        sta ArcRow
+        lda #$41                ; (for the next time)
+        ldx ArcQ
+        bne *+4
+        lda #0
+        sta Event2
+        ldy #4                  ; then 4 steps for the way to the next one, or
+        lda RD+WaveC            ; more to a chord
+        cmp #W_CHORD*8
+        bne *+4
+        ldy #8
+        sty Wait
+        lda #7
+        sta Tight
+        bne CmpArcE             ; always
 CmpNow  ldx RD+Style            ; may anything be due on this step?
         lda Prog
         and #4
@@ -4877,25 +4914,7 @@ CmpNow3 lda Event2
         cmp #0
         beq NoEv2
         jmp DoEvent
-NoEv2   lda ArcQ                ; an arc ball is out: one note while it is
-        beq NewCell             ; away, then a rest for its return
-        dec ArcQ
-        lda ArcQ
-        lsr
-        bcc ArcBack
-        lda #3
-        sta Tight
-        lda #$41
-        jmp DoEvent
-ArcBack ldx ArcRow
-        lda ArcTo3,x
-        sta ArcRow
-        sta Note
-        lda #4
-        sta Wait
-        lda #7
-        sta Tight
-        jmp CmpEnd
+NoEv2
 NewCell jsr RandBar             ; pick a rhythm cell from the wave's 8
         and #7
         ora RD+WaveC
@@ -5091,7 +5110,11 @@ EvDiag  lda #LEAD
         sty ArcN
         tya
         asl
-        sta ArcQ                ; beats to keep in mind
+        asl
+        asl
+        sta ArcQ                ; steps to keep in mind, see CmpArc
+        lda #$41
+        sta Event2
         lda Note
         sta ArcRow
         lda #4
@@ -6051,9 +6074,13 @@ ExtNo1
 ; A 45 degree or arc ball that is late: does the paddle (Temp, Temp2: see Touch)
 ; touch it where it is now? Every touch that shows counts, until it has passed
 ; the paddle. Carry: yes. Keeps X
-XTouch  lda Sub
+; With two, both have the reach of the thick one: the whole step
+XTouch  lda RD+Two
+        bne *+8
+        lda Sub
         cmp #HIT_X-PAD_X+8
         bcs XTouNo
+        lda Sub
         asl
         sta Temp4               ; so many lines from its row
         lda ArcMode
@@ -6697,6 +6724,18 @@ InGo
         sta Rand
         endif
         lda RD+StartLv
+        if RATE = 0
+        bne InGoLv
+        bit RD+Comp             ; a demo: levels 1, 5 and 9, the next time 2, 6
+        bpl InGoLv              ; and 10, 3, 7 and 11, or 4, 8 and 12. Both for
+        lda SongNo              ; two players and for one (see XNew)
+        bit RD+Two
+        bmi *+5
+        clc
+        adc #1
+        and #3
+InGoLv
+        endif
         sta SongNo
         lda #0
 .N      set 0
@@ -6850,7 +6889,33 @@ XEnter  jsr ClearX
         lda #$80                ; bank 6 does the rest
         rts
 
-XNew    jsr ClearX
+XNew
+        if RATE = 0
+        bit RD+Comp             ; a demo that has just finished a song?
+        bpl XNew1
+        lda Playing
+        cmp #S_CARD
+        bne XNew1
+        lda Temp3               ; (no: a button, or RESET)
+        bne XNew1
+        lda SWCHB
+        lsr
+        bcc XNew1
+        lda RD+Comp
+        and #SOMEDONE
+        beq XNewR               ; (it waits with the next level's code)
+        eor RD+Comp
+        sta WR+Comp
+        dec SongNo              ; three songs, four levels apart
+        lda SongNo
+        cmp #8
+        bcs XNew1
+        adc #4                  ; carry is clear
+        sta SongNo
+XNewR   rts
+XNew1
+        endif
+        jsr ClearX
         sta Playing             ; ClearRows leaves A = 0
         sta Level
         sta Phase

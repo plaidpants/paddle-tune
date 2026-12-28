@@ -44,7 +44,8 @@ The game has only been tried in Stella so far, not on a console.
 
 **Help pages:** left alone, the title shows two pages after about 8 seconds, first the console's
 controls and then Stella's keys, each for about 8 seconds. What is set now is yellow. Move one of the switches on the title screen
-(F3 to F8 in Stella) and they appear at once. Then a demo follows, two players and one player in turn;
+(F3 to F8 in Stella) and they appear at once. Then a demo follows, two players and one player in turn,
+with three songs four levels apart: 1, 5 and 9, then 2, 6 and 10, and so on up to 12 (or from the level set with SELECT);
 a paddle button (click) leaves it. SELECT also works in the first seconds of the demo ROMs.
 
 | | |
@@ -250,7 +251,10 @@ little louder. In the fourth bar step 14 is an octave higher. The walls pulse wi
 fill `OneSty` and `WalSty` with zeros.
 
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
-until the block has passed the paddle.
+until the block has passed the paddle. With two players both have the reach of the thick paddle.
+
+**Bounce blocks** (`CmpArc` in bank 3): `ArcQ` counts the steps to the last return. No other note is due in that step, whatever the
+groove, and at most one while the block is away, 3 to 5 steps before the return.
 
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
