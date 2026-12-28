@@ -11,7 +11,7 @@ S=[
 ('C major, 5 notes','C E G,A C E,F A C,G B D','C3 A2 F2 B2','G3 E3 C3 D3','C4 A3 A3 B3','C3',
  'A2 C3 D3 E3 G3 | C5 D5 E5 G5 A5 C6','b','A3 C4 D4 E4 A4 C5 D5 E5 G5 A5 C6',''),
 ('A minor','A C E,C E G,F A C,E G B','A2 C3 F2 B2','E3 G3 C3 E3','A3 C4 A3 B3','A2',
- 'F2 A2 C3 E3 G3 A3 B3 C4 D4 E4 A4','','F2 A2 C3 E3 G3 | A4 B4 C5 E5 G5 A5','a'),
+ 'A2 C3 D3 E3 G3 A3 B3 C4 D4 E4 A4','','F2 A2 C3 E3 G3 | A4 B4 C5 E5 G5 A5','a'),
 ('D dorian','D F A,A C E,G B D,C E G','D3 A2 B2 C3','A2 E3 D3 G3','D4 A3 B3 C4','D3',
  'E3 G3 A3 B3 C4 D4 E4 F4 A4 C5 D5','','A2 D3 E3 G3 A3 | D5 E5 G5 A5 B5 C6','a'),
 ('C major with B','C E G,A C E,F A C,G B D','C3 A2 F2 B2','G3 E3 C3 D3','C4 A3 A3 B3','C3',
@@ -33,7 +33,7 @@ def layout(r):
     if '|' in r: return {3:'split near the bottom',4:'split near the bottom',5:'split in the middle',8:'split near the top'}[r.index('|')]
     return 'low' if r[-1] in('A4',) else 'high' if r[-1] in('C6','G6','B5') else 'middle'
 # steps where the low part plays, for 16 steps; with 12 only the first count
-HAND={'b':('X.......X.......',1),'a':('......XXXXXXXXXX',0),'t':('XXXXXX......XXXX',0),'':('................',0)}
+HAND={'b':('X.......X.......',1),'a':('........XXXXXX..',0),'t':('XXXXXX......XXXX',0),'':('................',0)}
 pc=lambda n:n.rstrip('0123456789')
 def scales():
     f=[];c=[];b=[];sp=[];g=[[],[],[]]

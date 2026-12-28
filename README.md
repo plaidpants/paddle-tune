@@ -168,16 +168,18 @@ high. Others split the rows into a low and a high part: mostly in the middle (5 
 6 rows), in one each near the bottom (4 low rows) and near the top (3 high rows). The parts have a gap in pitch
 between them and play differently:
 
-- Bass: single low notes on the first beat and the middle of the bar, on the lowest note
+- Bass: single low notes on the first beat and the middle of the bar (with 12 steps only the
+  first beat), on the lowest note
   of the chord or one a bit above it. They ring longer. The tune stays in the high part.
-- Answers: both parts have a tune, and they take turns within the bar.
+- Answers: both parts have a tune, and they take turns within the bar. The low one answers
+  in the second half; when split near the top, it has the start and the end of the bar.
 
 The tune changes parts only when there is time to get there with the paddle.
 
 **Grooves:** ten, in turn: pop, samba, disco, waltz, habanera, bossa, slow 12/8, house,
 ballad 12/8 and dembow. Waltz and the two in 12/8 have 12 steps in a bar instead of 16. Each groove
 also decides on which steps the blocks may land, so the tune is syncopated the same way.
-The bridge changes to a related groove, and every fourth bar ends in a fill. The beats, scales and keyboards were picked from ratings of 60 songs. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
+The bridge changes to a related groove, and every fourth bar ends in a fill. The beats, scales and keyboards were picked from ratings of 90 songs. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
 makes the tables in `game.asm`.
 
 **Loud and soft** follow the form. After a chorus the music gets softer over the first bar, stays

@@ -2964,8 +2964,8 @@ SCALES  = 20                    ; 10 scales, each with two keyboards
 ScaleF
 ; C major, 5 notes, split in the middle: A2 C3 D3 E3 G3 | C5 D5 E5 G5 A5 C6
         .byte $52,$4F,$C6,$1F,$1A,$9D,$9A,$97,$93,$91,$8E
-; A minor, low: F2 A2 C3 E3 G3 A3 B3 C4 D4 E4 A4
-        .byte $57,$52,$4F,$1F,$1A,$17,$14,$13,$11,$0F,$0B
+; A minor, low: A2 C3 D3 E3 G3 A3 B3 C4 D4 E4 A4
+        .byte $52,$4F,$C6,$1F,$1A,$17,$14,$13,$11,$0F,$0B
 ; D dorian, middle: E3 G3 A3 B3 C4 D4 E4 F4 A4 C5 D5
         .byte $1F,$1A,$17,$14,$13,$11,$0F,$0E,$0B,$9D,$9A
 ; C major with B, split in the middle: A2 B2 C3 E3 G3 | C5 D5 E5 G5 B5 C6
@@ -3047,7 +3047,7 @@ RowY    ROW_LINES
 ; that run up at the end
 BassF
         .byte $4F,$52,$57,$50,$4F, 3,4,5,7,8,10 ; C major, 5 notes
-        .byte $52,$4F,$57,$50,$52, 2,3,5,7,9,10 ; A minor
+        .byte $52,$4F,$57,$50,$52, 1,3,5,7,9,10 ; A minor
         .byte $C6,$52,$50,$4F,$C6, 2,5,7,8,10,5 ; D dorian
         .byte $4F,$52,$57,$50,$4F, 3,4,5,7,8,10 ; C major with B
         .byte $52,$C6,$57,$50,$52, 3,4,5,7,8,10 ; A harmonic minor
@@ -4639,7 +4639,15 @@ EvSet2  ldy RD+Two              ; two players: only where there is room for one
 EvSet3  sta WR+DiagS
 EvDone  ldx Temp4
         lda TightTab,x          ; how far may the next ball be?
+        beq EvTigh0
+        cpx #K_BAR              ; after a long note and a rest: anywhere, so
+        bne EvTight             ; that the tune can leave the low part
+        ldy Wait
+        cpy #8
+        bcc EvTight
+        lda #7
         bne EvTight
+EvTigh0
         ldx Wait
         lda #3                  ; after 2 steps: up to 2 rows
         cpx #2
@@ -5020,7 +5028,7 @@ MidBits .byte 1,2,4,8,16,32,64
         .byte 0
 BendT
         .byte 1,0,0,1,0,1,1,1,1,1,0
-        .byte 1,1,0,1,1,1,1,1,1,1,0
+        .byte 1,0,0,1,1,1,1,1,1,1,0
         .byte 1,1,1,1,1,1,1,1,0,1,0
         .byte 1,1,0,1,0,1,1,1,1,1,0
         .byte 1,1,1,0,0,0,1,1,1,1,0
@@ -5049,21 +5057,32 @@ NextNote
         sta Shp+1
         ldy RD+ScOfs
         lda SplT,y
-        beq HandNot             ; not split
+        bne *+5
+        jmp HandNot             ; not split
         sta Temp
         lda Tight
         cmp #7                  ; no time to change to the other part?
         bne HandSta
         lda CStep
-        and #7
-        tax
-        lda CStep
         cmp #8
         lda SplT+1,y
-        bcc *+5
-        lda SplT+2,y
+        bcc HandMsk
+        ldx RD+Style            ; bars of 12 steps have only one bass note
+        lda BarTab,x
+        cmp #13
+        lda SplT+3,y
+        beq HandHi
+        lda #0
+        bcc HandMsk
+HandHi  lda SplT+2,y
+HandMsk sta Temp2
+        lda CStep
+        and #7
+        tax
+        lda Temp2
         and MaskBit,x
-        beq HandR
+        bne *+5
+        jmp HandR
         lda Temp                ; the low part
         sta Shp+1
         lda SplT+3,y
@@ -5328,7 +5347,7 @@ ChordBit .byte 1,2,4,8
 ; Which chords each row belongs to: 1, 2, 4, 8 for chord 0, 1, 2, 3
 ChordTab
         .byte 6,7,8,3,9,7,8,3,9,6,7
-        .byte 4,5,7,11,10,5,8,7,0,11,5
+        .byte 5,7,0,11,10,5,8,7,0,11,5
         .byte 10,12,3,4,10,5,10,1,3,10,5
         .byte 6,8,7,3,9,7,8,3,9,8,7
         .byte 6,7,8,5,9,7,8,5,9,8,7
@@ -5360,12 +5379,12 @@ SplT
         .byte 5,$01,$01,1,0,0,0,0,0,0,0
         .byte 0,$00,$00,0,0,0,0,0,0,0,0
         .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 5,$C0,$FF,0,0,0,0,0,0,0,0
+        .byte 5,$00,$3F,0,0,0,0,0,0,0,0
         .byte 5,$01,$01,1,0,0,0,0,0,0,0
         .byte 5,$01,$01,1,0,0,0,0,0,0,0
         .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 5,$C0,$FF,0,0,0,0,0,0,0,0
-        .byte 5,$C0,$FF,0,0,0,0,0,0,0,0
+        .byte 5,$00,$3F,0,0,0,0,0,0,0,0
+        .byte 5,$00,$3F,0,0,0,0,0,0,0,0
         .byte 0,$00,$00,0,0,0,0,0,0,0,0
         .byte 0,$00,$00,0,0,0,0,0,0,0,0
         .byte 5,$01,$01,1,0,0,0,0,0,0,0
