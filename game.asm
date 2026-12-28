@@ -891,15 +891,19 @@ RowTimE lda INTIM               ; empty: all the empty ones after it, too
         bcc RowsX
 RowsLp  lda Kind,x
         beq Empty
+        cmp #K_BAR              ; (plain blocks first: they are the most)
+        bcc RowRun
         and #15
         cmp #K_BAR
-        bcc RowRun
+        bcc RowFlag
         jmp RowSpec
-RowRun  sta Temp                ; balls in the group
+RowFlag tay
         lda Kind,x
         and #WIDE
         beq *+5
         jmp RowWide
+        tya
+RowRun  sta Temp                ; balls in the group
         lda Dist,x
         asl
         asl
@@ -2230,13 +2234,13 @@ Steps4  lda Kind,x              ; a split block: 1, the double width one 2
         asl
         lda #1
         adc #0
-        rts
+Step4X  rts
 
 ; ======================================================================
 ; Hit or miss
 ; ======================================================================
 Judge   lda Pend
-        beq JudgeX
+        beq Step4X
         sta Temp3
         cmp #K_BAR              ; long notes in the second frame: the first one
         bne JudgeOn             ; is full
@@ -2277,6 +2281,8 @@ NotOne  lda RD+Two
 NoTouch lda Pend
         cmp #K_SPLIT
         beq NoTSpl
+        cmp #K_DIAG
+        beq NoTSpl
         cmp #K_BAR
         beq NoTSpl
         lda Phase
@@ -2287,8 +2293,8 @@ NoTSpl  ldy Phase               ; the wide block still splits as long as it is
         iny                     ; at the paddle: one step, or two. A long note
         cpy Tempo               ; has a whole step too
         bcc JudgeX
-        cmp #K_BAR
-        beq NoTMis
+        cmp #K_SPLIT
+        bne NoTMis
         lda Kind,x
         bpl NoTMis
         lda Dist,x
@@ -2330,9 +2336,11 @@ Touch   cmp #FIELD_H            ; (not in the game any more)
         adc #BLOCK_H-1
         cmp Temp2
         bcc TouchY
+        ldy Temp3
+        cpy #K_DIAG             ; it is not at that line any more: XTouch
+        beq TouchDi
         cpx RD+ChRow
         bne TouchNo
-        ldy Temp3
         cpy #K_BAR
         bne TouchNo
         tay
@@ -2352,6 +2360,8 @@ TouchNo clc
         rts
 TouchY  sec
         rts
+TouchDi ldy #14
+        jmp CallX
 
 ; play the note of row X
 PlayNote lda RD+Arp            ; nothing to slide from after a chord
@@ -2542,6 +2552,8 @@ VLate   lda RD+PendRow2         ; the last frames: only if there is a second
         bpl VWin                ; one, or a wide block
         lda RD+VKind
         cmp #K_SPLIT
+        beq VWin
+        cmp #K_DIAG
         beq VWin
         rts
 VThird  lda RD+Pend2
@@ -2951,8 +2963,10 @@ BkSong  ldy #0                  ; bank 6 has the grooves
         beq BkSong1
         sta Drum1
 BkSong1 lda Temp2
-        bne BkNote1
-        rts
+        beq BkX
+        sta Bass
+        lda Temp4               ; how loud
+        bne BkVol               ; always
 BkCode  tay                     ; bit 7: a bass note, the rest: a drum
         and #$7F
         beq BkNoDr
@@ -2973,7 +2987,7 @@ BkNote1 sta Bass
         bit RD+GrvNow
         bpl *+4
         lda #5*4+3
-        sta Vol1
+BkVol   sta Vol1
         lda Drum1               ; under a drum it stays silent until that ends
         bne BkX
 SetBass lda Bass
@@ -3989,6 +4003,39 @@ ColNoS  lda #0
         ldy RD+PadTop2
         lda RtCol,y
 RtCol1
+        else
+        ldx RD+Two              ; the one-note bass (Groove, bank 6): the walls
+        bmi ColWal              ; pulse with it. Not with two scores
+        tay
+        lda BBar
+        cmp #4
+        bcs ColWalY
+        lda BProg
+        and #4
+        bne ColWalY
+        lda RD+SongSd
+        and #$10
+        beq ColWalY
+        ldx RD+Style
+        lda WalSty,x
+        beq ColWalY
+        lda Playing
+        cmp #S_PLAY
+        bne ColWalY
+        lda Vol1
+        sec
+        sbc #8
+        bcc ColWalY
+        lsr
+        lsr
+        and #$FE                ; 4 at most
+        sta Temp
+        tya
+        clc
+        adc Temp
+        tay
+ColWalY tya
+ColWal  ldx #COL_PAD
         endif
         sta WallCol
         lda FlashH
@@ -4112,6 +4159,9 @@ ColVs4  eor #COL_PAD
         bne ColScr
         endif
 WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
+        if RATE = 0
+WalSty  .byte 1,1,1,0,0,0,0,1,0,1 ; as OneSty
+        endif
 
 ; Y = 5: the end of a step for two players, each on their own
 ; who has to pay for what got away? Of two players
@@ -5995,7 +6045,50 @@ ExtNo1
         dey
         bne *+5
         jmp XTitle
+        dey
+        bne *+5
         jmp XFinal
+; A 45 degree or arc ball that is late: does the paddle (Temp, Temp2: see Touch)
+; touch it where it is now? Every touch that shows counts, until it has passed
+; the paddle. Carry: yes. Keeps X
+XTouch  lda Sub
+        cmp #HIT_X-PAD_X+8
+        bcs XTouNo
+        asl
+        sta Temp4               ; so many lines from its row
+        lda ArcMode
+        beq XTouDia
+        lda DiagY
+        bcc XTouCmp             ; always
+XTouDia lda RowYX,x
+        bit DiagRow
+        bmi XTouDn
+        sec
+        sbc Temp4
+        bcc XTouUp
+        cmp #BLOCK_Y
+        bcs XTouCmp
+XTouUp  eor #$FF                ; back from the wall
+        clc
+        adc #1+2*BLOCK_Y
+        bne XTouCmp             ; always
+XTouDn  clc
+        adc Temp4
+        cmp #160+BLOCK_Y+1
+        bcc XTouCmp
+        eor #$FF
+        clc
+        adc #<[1+2*[160+BLOCK_Y]]
+XTouCmp sec
+        sbc Temp
+        clc
+        adc #BLOCK_H-1
+        cmp Temp2
+        bcs XTouNo
+        sec
+        rts
+XTouNo  clc
+        rts
 ; send the arc ball from row X to its next row
 XArc
         lda #M_BOUNCE
@@ -7742,6 +7835,10 @@ GrvBass ldx #0
         stx Temp2
         lda RD+DrumL
         bne GrvX
+        if RATE = 0
+        jmp GrvOne
+GrvMove
+        endif
         tya
         and #$30
         beq GrvX
@@ -7764,7 +7861,7 @@ GrvBass ldx #0
 GrvB2   lda BassT2,x
         bne GrvBSet
 GrvB3   lda BassT3,x
-GrvBSet sta Temp2
+GrvBSet jmp GrvLoud
 GrvX    rts
 Chord6  CHORD_SUB 6
 
@@ -8827,6 +8924,61 @@ WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1,0
 Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
 
+        if RATE = 0
+; One-note bass: in the verses of some songs, by the code's first digit and the
+; groove, the bass stays on the home note in groups of 3, 3 and 2 steps. It
+; moves again in the chorus, and in a bridge. Bank 2 lets the walls pulse
+GrvOne  lda BBar
+        cmp #4
+        bcs GrvOneN
+        lda BProg
+        and #4
+        bne GrvOneN
+        lda RD+SongSd
+        and #$10
+        beq GrvOneN
+        ldx RD+Style
+        lda OneSty,x
+        beq GrvOneN
+        ldx BStep
+        lda OneStep,x           ; bit 0: play, 1: louder, 2: maybe an octave up
+        beq GrvOneX
+        tay
+        ldx RD+ScOfs
+        lda ScNo4,x
+        tax
+        lda BassT1,x
+        cpy #5
+        bne GrvOne1
+        ldy BBar
+        cpy #3
+        bne GrvOne1
+        lda BassT3,x
+        ldy #1                  ; (as soft as the others)
+GrvOne1 sta Temp2
+        ldx #7*4+3
+        cpy #3
+        beq *+4
+        ldx #5*4+3
+        bit RD+GrvNow           ; soft bars
+        bpl GrvOne2
+        cpx #7*4+3
+        bne GrvOne2
+        ldx #6*4+3
+GrvOne2 stx Temp4
+GrvOneX rts
+GrvOneN jmp GrvMove
+; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
+OneSty  .byte 1,1,1,0,0,0,0,1,0,1
+OneStep .byte 3,0,0,1,0,0,1,0,3,0,0,1,0,0,5,0
+        endif
+GrvLoud sta Temp2
+        lda #7*4+3
+        bit RD+GrvNow
+        bpl *+4
+        lda #5*4+3
+        sta Temp4
+        rts
         echo "Bank 6 left:", STUBS-*
         BANK_ENDS $7000
         org $8000

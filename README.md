@@ -244,6 +244,14 @@ disco or house groove that do not echo, the chorus is a steady run of notes two 
 of the 16 are loud, ring and are twice as wide; the others are softer and shorter. Bars 2 and 4 end with a rest. To switch it off, fill
 `AccSty` and `AccSty4` with zeros.
 
+**One-note bass** (`GrvOne` in bank 6, walls in `Colors`): in the verses of songs whose code starts with an odd digit, with a pop,
+samba, disco, house or dembow groove, the bass stays on the home note, on steps 0, 3, 6, 8, 11 and 14 of 16, with 0 and 8 a
+little louder. In the fourth bar step 14 is an octave higher. The walls pulse with it (not with a score each). To switch it off,
+fill `OneSty` and `WalSty` with zeros.
+
+**Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
+until the block has passed the paddle.
+
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
 kit from `sound-test/`.
