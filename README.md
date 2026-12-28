@@ -239,6 +239,11 @@ once more, softer still, after 6. A new hit ends it. Its block hops away in the 
 with each hop, and lands when the echo sounds. A diagonal block echoes without the hops. To switch it off, put
 `jmp LenSoft` after the label `LenEcho`.
 
+**Accents in threes** (`W_THREES` in `NewWave`, `EvOne`, `AccSty4` in `XNote`, `RowWide`): from level 3 on, in songs with a pop,
+disco or house groove that do not echo, the chorus is a steady run of notes two steps apart. The ones on step 0, 6 and 12
+of the 16 are loud, ring and are twice as wide; the others are softer and shorter. Bars 2 and 4 end with a rest. To switch it off, fill
+`AccSty` and `AccSty4` with zeros.
+
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
 kit from `sound-test/`.

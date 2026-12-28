@@ -81,6 +81,7 @@ W_SPLIT = 11
 W_MIX1  = 12
 W_MIX2  = 13
 WAVES   = 14
+W_THREES = 14           ; accents in threes, see NewWave
 
 ; Playing: what the game is doing
 S_TITLE   = 0
@@ -134,6 +135,7 @@ ECHONLY   = 15          ; in EchoS
 ECHASK    = $E0         ; + row: can it echo?
 STACC     = 9           ; Dec0 of a clipped note: gone in 5 or 6 frames
 LONGFLY   = $80         ; in Kind: K_FLY is a long note that the paddle takes in
+WIDE      = $20         ; in Kind, with 1: an accent, twice as wide
 OWN2      = $40         ; in Kind, two-colour levels: player 2 has to hit it
 ARC_STEPS = 8           ; time from a hit to the return
 
@@ -894,6 +896,10 @@ RowsLp  lda Kind,x
         bcc RowRun
         jmp RowSpec
 RowRun  sta Temp                ; balls in the group
+        lda Kind,x
+        and #WIDE
+        beq *+5
+        jmp RowWide
         lda Dist,x
         asl
         asl
@@ -920,7 +926,8 @@ RowNeed .byte 5, 4,4,4,5,    7,  4, 4,  4,  4,   5,   5,    6,    5,   6,    5, 
 EmpNeed .byte 2,3,3,4,4,4,5,5,6,6,7 ; and by its row, if it is empty
 RowsVB  ldx RowAt               ; (short of time: what is left keeps the
                                 ; picture of the last frame)
-        bpl RowTime
+        bmi *+5
+        jmp RowTime
         cpx #$FE
         bne RowsRts
         jsr RowsIni
@@ -1494,7 +1501,39 @@ RowFly1 lda Dist,x
         bcc FlyOn
         jmp RowKill
 FlyOn   sta Dist,x
+        lda Kind,x
+        and #WIDE
+        bne RowWidX
         jmp RowX
+; an accent: one block of 16 pixels
+RowWide jsr X16
+        beq RowWidK
+        cmp #$C0
+        bcs RowWidK             ; missed, and off the left edge
+        tay
+        cpy #160
+        bcs RowWidH
+RowWidX lda #0
+        sta WR+MOn,x
+        lda #$35
+        sta WR+Ctl,x
+        dey                     ; (a wide one shows up a pixel later)
+        lda PTab,y
+        sta WR+PosP,x
+        cpy #144                ; coming in over the right edge?
+        bcs RowWidC
+        lda BallLo,x
+        sta WR+ShL,x
+        jmp RowNext
+RowWidC sty Temp                ; carry is set
+        lda #159
+        sbc Temp
+        lsr
+        tay                     ; its columns that show, 7 to 0
+        jmp RowPutY
+RowWidH lda #0
+        jmp EmptyX
+RowWidK jmp RowKill
 
 ; ======================================================================
 ; The white ball. At 45 degrees it moves 2 lines per pixel, which looks
@@ -2438,7 +2477,7 @@ HitRun1 inc Dist,x              ; take the ball that was hit, and any
         jsr AddFly              ; more to come: it bounces off on its own
         jmp HitCnt
 HitFly  lda Kind,x              ; the last one: the row itself flies away
-        and #OWN2
+        and #OWN2|WIDE
         ora #K_FLY
         sta Kind,x
         lda #HIT_X
@@ -4580,6 +4619,11 @@ ExtraLp sty Temp3
         lda ChordTab,y
         and Temp2
         beq ExtraNo
+        ldy Note                ; (an accent, too)
+        lda Kind,y
+        and #WIDE|15
+        cmp #WIDE|1
+        beq *+4
         lda #1
         sta Kind,x
         lda #LEAD
@@ -4762,7 +4806,18 @@ CmpNow1 lda CStep
         lda MaskLo,x
         bcc CmpNow2
         lda MaskHi,x
-CmpNow2 and MaskBit,y
+CmpNow2 ldx RD+WaveC
+        cpx #W_THREES*8
+        bne CmpNow4
+        lda CBar                ; accents in threes: every second step, and a
+        lsr                     ; rest at the end of every other bar
+        lda #$55
+        bcc CmpNow4
+        ldx CStep
+        cpx #8
+        bcc CmpNow4
+        lda #$15
+CmpNow4 and MaskBit,y
         bne CmpNow3
         inc Wait                ; the next one, then
         jmp CmpEnd
@@ -4941,7 +4996,22 @@ EvBar4  lda #K_BAR|$10
 EvBar8  lda Rnd
         and #$20
         ora #K_BAR
-EvOne   sta Kind,x
+EvOne   cmp #1
+        bne EvOne2
+        ldy CBar                ; an accent?
+        cpy #4
+        bcc EvOne2
+        ldy RD+WaveC
+        cpy #W_THREES*8
+        bne EvOne2
+        ldy CStep
+        beq EvOneA
+        cpy #6
+        beq EvOneA
+        cpy #12
+        bne EvOne2
+EvOneA  lda #WIDE|1
+EvOne2  sta Kind,x
         lda #LEAD
         sta Dist,x
         lda Rnd
@@ -5676,7 +5746,30 @@ WaveSe1 ldx RD+ColL
         beq WaveSe2
         tax                     ; two colours: only single blocks
         lda WaveCol,x
-WaveSe2 asl
+; Accents in threes: in the choruses of songs with a pop, disco or house groove
+; (AccSty), from level 3 on, if they do not echo. A steady run of notes two
+; steps apart, and the ones on step 0, 6 and 12 are loud and wide
+WaveSe2 ldx Shp
+        dex
+        bne WaveSe3
+        ldx SongNo
+        cpx #2
+        bcc WaveSe3
+        ldx RD+Style
+        ldy AccSty,x
+        beq WaveSe3
+        tay
+        lda RD+ColL
+        ora RD+DrumL
+        bne WaveSeN
+        lda RD+SongSd+1
+        clc
+        adc SongNo
+        lsr
+        bcs WaveSeN
+        ldy #W_THREES
+WaveSeN tya
+WaveSe3 asl
         asl
         asl
         sta WR+WaveC
@@ -5715,6 +5808,7 @@ Steps   .byte 1,-1,2,-2,1,-1,3,-3
 Offs    .byte 0,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6,7,-7,8,-8,9,-9,10,-10
 OFFS    = *-Offs
 
+AccSty  .byte 1,0,1,0,0,0,0,1,0,0
 TightTab .byte 0,0,1,0,1,    3,  0, 0,  0,  0,   0,   0,    0,    0,   0,    0
 ArcTo3  ARC_TO
 SetTab  .byte 1,2,0,2
@@ -5827,6 +5921,7 @@ CellPick
         .byte C_SPL2,C_SPL3,C_SPL2,C_SPL3,C_SPL2,C_SPL3,C_ONE,C_SPL3
         .byte C_ONE,C_TWO,C_RUN2,C_BAR,C_MARCH,C_DIAG,C_RUN3,C_SPL2
         .byte C_TWO,C_RUN3,C_DIVE,C_FAST,C_FORM,C_MARCH2,C_ARC,C_SPL3
+        .byte C_TWO,C_TWO,C_TWO,C_TWO,C_TWO,C_TWO,C_TWO,C_TWO
 ; The waves of each level: first verse, chorus, the other verse, bridge. The
 ; levels after these take any.
 WaveTab .byte W_CALM,W_ONES,W_LONG,0
@@ -6929,6 +7024,43 @@ SlurSt2 sta WR+ArpI
         bcs *+4
         adc #4
         sta Vol0
+        ldy BBar                ; a chorus with accents in threes? (NewWave)
+        cpy #4
+        bcc AccNo
+        cpy #8
+        bcs AccNo
+        ldy RD+Style
+        lda AccSty4,y
+        beq AccNo
+        lda SongNo
+        cmp #2
+        bcc AccNo
+        lda RD+ColL
+        ora RD+DrumL
+        bne AccNo
+        lda RD+SongSd+1
+        clc
+        adc SongNo
+        lsr
+        bcs AccNo
+        lda Kind,x
+        and #15
+        cmp #1
+        bne AccNo
+        ldy #60                 ; loud, and it rings
+        lda Kind,x
+        and #WIDE
+        bne *+4
+        ldy #46                 ; softer and shorter
+        sty Vol0
+        lsr                     ; (WIDE / 16 = 2)
+        lsr
+        lsr
+        lsr
+        bne *+4
+        lda #3
+        jmp LenSet
+AccNo
 ; How long does it sound? Dec0 is what it loses in each frame. Staccato is rare:
 ; the first half of one bar in eight (StacBar, by the song's code; one song in
 ; four has none), so that it comes back at the same place, and only in lively grooves (StacSty).
@@ -7007,6 +7139,7 @@ LenStac lda #STACC
         bne LenSet
 StacBar .byte 2,4,6,NONE        ; third bar of the verse, first or third of the chorus
 ; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
+AccSty4 .byte 1,0,1,0,0,0,0,1,0,0
 StacSty .byte 1,1,1,1,1,0,0,1,0,1
 ; Echo: in the verses of half of the songs, a note with a gap after it
 ; comes back 3 and 6 steps later, much softer each time (EchoVol in bank
@@ -8690,7 +8823,7 @@ DrfFast lda Temp
 ; paddle height for a chord, by the distance from its lowest to its highest row
 WideTab .byte 0,42,54,68,84,98,110
 ; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
-WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1
+WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1,0
 Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
 
