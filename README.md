@@ -154,12 +154,12 @@ because the game puts a note on another row when a block is still in the way.
   The levels after it are always the same too, so a code also stands for a whole game.
 
 **Scales:** ten, in turn: C major pentatonic, A minor, D dorian, C major, A harmonic minor,
-A blues, G major, C lydian, D major and an eastern A minor. The code decides where the turn starts.
+A minor pentatonic, G major, E minor pentatonic, D major and an eastern A minor. The code decides where the turn starts.
 
 **Keyboards:** each scale has two, and the second digit of the four (odd or even) picks one,
 so it changes from level to level. Some songs have all rows in one register: low, middle or
-high. Others split the rows into a low and a high part: in the middle (5 and 6 rows), near
-the bottom (3 or 4 low rows) or near the top (3 high rows). The parts have a gap in pitch
+high. Others split the rows into a low and a high part: mostly in the middle (5 and
+6 rows), in one each near the bottom (4 low rows) and near the top (3 high rows). The parts have a gap in pitch
 between them and play differently:
 
 - Bass: single low notes on the first beat and the middle of the bar, on the lowest note
@@ -168,11 +168,11 @@ between them and play differently:
 
 The tune changes parts only when there is time to get there with the paddle.
 
-**Grooves:** ten, in turn: pop, funk, shuffle, waltz, son clave, bossa, slow 12/8, house,
-Afro 6/8 and dembow. Shuffle, waltz, 12/8 and 6/8 have 12 steps in a bar instead of 16. Each groove
+**Grooves:** ten, in turn: pop, samba, disco, waltz, habanera, bossa, slow 12/8, house,
+ballad 12/8 and dembow. Waltz and the two in 12/8 have 12 steps in a bar instead of 16. Each groove
 also decides on which steps the blocks may land, so the tune is syncopated the same way.
 Every other section of a song changes to a related groove, and every fourth bar ends in a
-fill. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
+fill. The beats, scales and keyboards were picked from ratings of 60 songs. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
 makes the tables in `game.asm`.
 
 **Loud and soft:** each bar is loud, medium, soft or very soft (`LoudTab`, `LoudV`). Sections

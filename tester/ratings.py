@@ -2,9 +2,9 @@
 """Lists the 30 songs of a batch of the music test ROM, as RtSong in game.asm makes them.
 ratings.py 1234 [30 ratings, 0 to 3]"""
 import sys
-SCALES=['C major, 5 notes', 'A minor', 'D dorian', 'C major with B', 'A harmonic minor', 'A blues', 'G major', 'C lydian', 'D major', 'A minor, eastern']
-KEYS=['split middle', 'low', 'middle', 'split low', 'split middle', 'low', 'high', 'split low', 'split middle', 'split high', 'high', 'split low', 'split middle', 'split high', 'middle', 'split middle', 'split low', 'high', 'split high', 'middle']
-GROOVES=['pop','funk','shuffle','waltz','son','bossa','slow 12/8','house','afro 6/8','dembow']
+SCALES=['C major, 5 notes', 'A minor', 'D dorian', 'C major with B', 'A harmonic minor', 'A minor, 5 notes', 'G major', 'E minor, 5 notes', 'D major', 'A minor, eastern']
+KEYS=['split middle', 'low', 'middle', 'split middle', 'split middle', 'middle', 'high', 'split middle', 'split middle', 'split middle', 'high', 'split middle', 'split middle', 'high', 'middle', 'split middle', 'split low', 'high', 'split high', 'middle']
+GROOVES=['pop', 'samba', 'disco', 'waltz', 'habanera', 'bossa', 'slow 12/8', 'house', 'ballad 12/8', 'dembow']
 LEVELS=[0,1,2,3,5,6,7,8,10,11,12,13,15,16,17,18]
 def bcd(v):
     if v&15>9: v-=6
@@ -22,4 +22,4 @@ def songs(batch):
     return out
 if __name__=='__main__':
     r=sys.argv[2] if len(sys.argv)>2 else ''
-    for i,(c,s,g,k) in enumerate(songs(sys.argv[1])): print('%2d %s  %-18s %-10s %-12s %s'%(i+1,c,s,g,k,r[i:i+1]))
+    for i,(c,s,g,k) in enumerate(songs(sys.argv[1])): print('%2d %s  %-18s %-12s %-12s %s'%(i+1,c,s,g,k,r[i:i+1]))
