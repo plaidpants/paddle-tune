@@ -179,7 +179,7 @@ DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum
 LateR     = P0X+7       ; a long note was caught late: row, bit 6 = by player 2
 ScOfs     = ROWS*7      ; this song's scale: offset in ScaleF, ChordTab, BassF
 SongSd    = ScOfs+1     ; 2 bytes: four digits that the song comes from, see XSeed
-                        ; (ScOfs+3 is free)
+MisAt     = ScOfs+3     ; Misses at the last hit
 WaveC     = ScOfs+4     ; composer's wave * 8
 GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern;
                         ; bits 6 and 7: how loud, 0 = loud to 3 = very soft
@@ -299,7 +299,8 @@ ArcDY   ds 2            ; its movement per frame
 ArcUp   ds 1            ; 0 high arc, 1 lower, 2 downwards
 ArcQ    ds 1            ; composer: beats still taken up by the arc ball
 ArcRow  ds 1            ; composer: row it will be in
-SpCol   ds 1            ; (free during a game)
+SlowOn  ds 1            ; not 0: slower than usual, after misses
+SpCol   = SlowOn        ; (the title)
 FlyX    ds 3            ; short notes bouncing away: position, or NONE
 FlyRow  ds 3
 FlyI    ds 1            ; the one shown last
@@ -362,14 +363,16 @@ Draw1   = $F6
         endm
 
         mac ARC_SPEED           ; 256 table places in 2 beats, from BEAT_MIN to
-ArcHi{1}                          ; BEAT_MAX frames per beat
+ArcHi{1}                          ; BEAT_MAX+6 frames per beat
         .byte 4,4,4,4,4,3,3
         .byte 3,3,3,3,3,3,3
         .byte 3,2,2,2,2,2,2
+        .byte 2,2,2,2,2,2
 ArcLo{1}
         .byte 146,106,68,33,0,225,196
         .byte 168,142,118,94,72,51,31
         .byte 12,250,233,216,200,185,171
+        .byte 157,143,131,118,106,95
         endm
         mac ARC_TO              ; row an arc ball returns to
         .byte 2,4,5,1,1,3,3,5,5,7,7
@@ -2389,7 +2392,9 @@ HitCnt  lda #0
         bmi HitX
         tax
 ; player X (0 or 1) has caught a note
-Credit  lda Meter,x
+Credit  lda Misses
+        sta WR+MisAt
+        lda Meter,x
         cmp #ENERGY
         bcs HitFull
         inc Meter,x
@@ -6679,6 +6684,7 @@ ArcRise
         .byte 73,71,68,66,64,62,60
         .byte 59,57,55,54,53,51,50
         .byte 49,48,47,46,45,44,43
+        .byte 42,41,40,39,39,38
 ArcTo1  ARC_TO
 ArcDir  .byte 0,0,0,0,0,1,1,2,2,2,2      ; 0 high, 1 lower, 2 downwards
 
@@ -6709,6 +6715,8 @@ StColY  and RD+Two              ; (at least bit 6)
         sta Event2
         sta ArcQ
         sta Misses
+        sta SlowOn
+        sta WR+MisAt
         sta Streak
         sta Streak+1
         sta WR+WaveN
@@ -6886,18 +6894,28 @@ LenPart sta Temp4
         and #3                  ; (3: none)
         cmp Temp4
         bne LenSoft
-        lda #1                  ; is another note due in the next two steps?
-LenTwo  cmp DiagD
-        beq LenStac
-.Y      set 0
-        repeat ROWS
-        cmp Dist+.Y
+        lda INTIM               ; is another note due in the next two steps?
+        cmp #11                 ; (if there is time to look)
+        bcc LenSoft
+        lda DiagD
         beq LenLook
-.Y      set .Y+1
-        repend
-        eor #3                  ; 1, 2
-        cmp #2
-        beq LenTwo
+        cmp #3
+        bcc LenStac
+LenLook ldy #ROWS-1
+LenLoop lda Kind,y
+        beq LenNext
+        and #15
+        beq LenNext
+        cmp #K_FLY
+        beq LenNext
+        cmp #K_OUT
+        beq LenNext
+        lda Dist,y
+        beq LenNext
+        cmp #3
+        bcc LenStac
+LenNext dey
+        bpl LenLoop
 LenSoft lda #2
         bit RD+GrvNow           ; soft parts ring longer, and so do the low
         bmi LenLong             ; notes (voice 1)
@@ -6911,21 +6929,6 @@ LenSet  sta Dec0
         lda #6
         sta FlashH
         rts
-LenLook ldy #ROWS-1             ; one of them: but is it a note?
-LenLoop lda Dist,y
-        beq LenNext
-        cmp #3
-        bcs LenNext
-        lda Kind,y
-        and #15
-        beq LenNext
-        cmp #K_FLY
-        beq LenNext
-        cmp #K_OUT
-        bne LenStac
-LenNext dey
-        bpl LenLoop
-        bmi LenSoft
 LenStac lda #STACC
         bne LenSet
 ; by Pend, as in Kind: 0 = held
@@ -8497,7 +8500,8 @@ DriftOn lda RD+WaveC
         cmp #BEAT_MIN
         bcs Drift2
         lda #BEAT_MIN
-Drift2 cmp RD+TempoB
+Drift2  jmp DrfMiss             ; (back at once)
+DrfUsu  cmp RD+TempoB
         beq DriftX
         lda RD+TempoB
         bcs DriftUp
@@ -8506,6 +8510,35 @@ Drift2 cmp RD+TempoB
 DriftUp adc #0                  ; carry is set: one more
 Drift3 sta WR+TempoB
 DriftX  rts
+; On levels 1 to 11, two misses in a row make the whole song a little slower,
+; up to 6 frames per beat on level 1 and 1 on levels 10 and 11, until somebody
+; has hit 4 in a row. As with all changes here: 1 frame per beat and beat
+DrfMiss sta Temp                ; what the song wants
+        lda Misses
+        sec
+        sbc RD+MisAt
+        cmp #2
+        ldx #1
+        bcs DrfSlow
+        lda Streak
+        ora Streak+1
+        cmp #4
+        dex
+        bcs DrfSlow             ; back to normal
+        ldx SlowOn              ; as it was
+DrfSlow stx SlowOn
+        dex
+        bne DrfFast
+        lda #12
+        sec
+        sbc Level
+        bcc DrfFast
+        lsr
+        clc
+        adc Temp
+        jmp DrfUsu
+DrfFast lda Temp
+        jmp DrfUsu
 
 ; paddle height for a chord, by the distance from its lowest to its highest row
 WideTab .byte 0,42,54,68,84,98,110

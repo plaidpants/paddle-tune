@@ -160,6 +160,10 @@ earns 100 more. Levels get
 harder up to level 24. The aim: ordinary players reach level 10, experienced ones
 level 20. Energy is full again at the start of each level.
 
+**A little help:** on levels 1 to 11, two misses in a row slow the whole song down, blocks and music
+together, by one small step per beat, until you have hit four in a row. At most 13% on level 1,
+9% on level 5 and 3% on level 10 (`DrfMiss`). With two players only blocks that nobody catches count.
+
 **Form:** a song is a verse and a chorus, four bars each, played twice; from level 7 on three
 times, and there the third verse is a bridge with its own tune and a related groove. The verses
 share a tune. The chorus has its own tune and chords, starts on the first beat and comes back
