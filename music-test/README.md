@@ -1,6 +1,6 @@
 # Music test
 
-`music-test-2.bin` plays random songs, made the way Paddle Tune makes them, and you rate them. Open it in Stella and click.
+`music-test-3.bin` plays random songs, made the way Paddle Tune makes them, and you rate them. Open it in Stella and click.
 
 - **Mouse** picks the rating: right is 3 (good, green), middle is 2 (fair, yellow), left is 1 (no, red). The walls and the digits take its color.
 - **Click** keeps the rating and goes on to the next song. You need not hear a song to its end; if you do, it starts again.
@@ -23,4 +23,6 @@ lists them with their codes, scales, beats and keyboards. (`ratings-step17.py` i
 
 The songs are random, but in every ten each scale and each beat comes once, and the first twenty have all twenty keyboards, so that all of them get rated. The levels go from 1 to 19. The all-drum levels (5, 10, 15) are left out, because they have no tune.
 
-Build: `dasm game.asm -f3 -omusic-test-2.bin -Ivcs -DRATE=1` in the folder above.
+`music-test-2.bin`, the version before loud and soft parts, slides and bending blocks, is the second round. The same batch has the same song codes in both.
+
+Build: `dasm game.asm -f3 -omusic-test-3.bin -Ivcs -DRATE=1` in the folder above.

@@ -108,7 +108,7 @@ P_DOWN0   = 8
 P_DOWN8   = 9
 P_UP8     = 10
 NO_DIAG   = $F0
-ROW_TIME  = 11          ; timer ticks for the slowest row and some empty ones
+ROW_TIME  = 12          ; timer ticks for the slowest row and some empty ones
 FLY       = 5           ; pixels per frame of a ball that was hit
 
 ; Kind of each row: 0 = empty, 1-4 = that many short notes in a row
@@ -180,7 +180,8 @@ ScOfs     = ROWS*7      ; this song's scale: offset in ScaleF, ChordTab, BassF
 SongSd    = ScOfs+1     ; 2 bytes: four digits that the song comes from, see XSeed
 RowMin    = ScOfs+3     ; stop working out rows when the timer is below this
 WaveC     = ScOfs+4     ; composer's wave * 8
-GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern
+GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern;
+                        ; bits 6 and 7: how loud, 0 = loud to 3 = very soft
 WaveN     = ScOfs+6     ; waves so far in this song
 StartLv   = ScOfs+7     ; level to start at, set with SELECT
 Arp       = ScOfs+8     ; middle row of the chord being played, or NONE
@@ -1234,7 +1235,13 @@ BarMOn  tay
 BarNoM  lda #0
 BarM    sta WR+MOn,x
         jmp RowPut
-BarGone lda #0                  ; the tail is gone too
+BarGone lda Kind,x              ; the tail is gone too
+        and #$8F
+        cmp #K_FLY|LONGFLY
+        bne BarGon1
+        lda #1                  ; (the first part of a bending block)
+        sta Dec0
+BarGon1 lda #0
         sta Kind,x
         jmp Empty
 
@@ -1255,7 +1262,9 @@ RowHeld jsr BarGet
         lda #6
         sta Dec0
 HeldOn  jmp BarHeld
-HeldCk  lda Sub                 ; so it does just before the end of the
+HeldCk  jsr BendNx              ; it bends: goes on in another row
+        bcs HeldCk1
+        lda Sub                 ; so it does just before the end of the
         cmp #11                 ; shorter ones
         bcc HeldCk1
         lda Dist,x
@@ -1274,7 +1283,9 @@ HeldCk1 jsr NearPad
         lda #3
         sta Dec0
         bne HeldFly
-HeldEnd jsr NearPad
+HeldEnd jsr BendNx
+        bcs HeldOn
+        jsr NearPad
         bcc HeldMis
         txa
         ora Shp+1
@@ -1290,6 +1301,33 @@ HeldMis lda Kind,x              ; nobody there: it goes on
         ora #K_BAR|LOOSE
         sta Kind,x
         jmp BarFree
+; does the long note in row X go on in the next row, up to three steps
+; from now? Carry: yes
+BendNx  bit RD+Two              ; (none with two scores)
+        bmi BendNo
+        cpx #ROWS-1
+        bcs BendDn
+        lda Kind+1,x
+        and #15
+        cmp #K_BAR
+        bne BendDn
+        lda Dist+1,x
+        cmp #4
+        bcs BendDn
+        bcc BendYes             ; always
+BendDn  txa
+        beq BendNo
+        lda Kind-1,x
+        and #15
+        cmp #K_BAR
+        bne BendNo
+        lda Dist-1,x
+        cmp #4
+        bcs BendNo
+BendYes sec
+        rts
+BendNo  clc
+        rts
 ; is a paddle at row X, or up to 8 lines away? Carry: yes, Shp+1: who
 NearPad lda #0
         sta Shp+1
@@ -1739,7 +1777,7 @@ ClkVs3  sec
         beq ClkCmp
 ClkNewC cmp #4
         bne ClkNew2
-        ldy #6                  ; the song's speed
+        ldy #7                  ; the song's speed
         jsr CallM
         jmp ClkSub
 ClkNew2 cmp #3                  ; compose one frame later, to share the load,
@@ -2112,7 +2150,11 @@ TouchY  sec
         rts
 
 ; play the note of row X
-PlayNote lda #NONE
+PlayNote lda RD+Arp            ; nothing to slide from after a chord
+        bmi PlayN1
+        lda #0
+        sta WR+ArpI
+PlayN1  lda #NONE
         sta WR+Arp
         lda RD+DrumL
         bne PlayDrm
@@ -2122,10 +2164,13 @@ PlayNote lda #NONE
         and #OWN2
         bne PlayTwo
 PlayMel jsr SetNote
-        lda #12*4+3
-        sta Vol0
-        lda #2
-        sta Dec0
+        txa
+        clc
+        adc RD+ScOfs
+        tay
+        lda ScaleF,y            ; bank 4 does the rest: loudness and slides
+        ldy #6
+        jmp CallX
 PlayCol lda RD+ColR,x
         sta HitCol
         lda #6
@@ -2180,8 +2225,10 @@ Hit     jsr PlayNote
         ldy Pend
         lda DecTab,y
         sta Dec0
-        cmp #2                  ; single low notes (voice 1) ring longer
-        bne HitDec
+        cmp #2                  ; single low notes (voice 1) ring longer, and
+        bne HitDec              ; so do all of them in soft parts
+        bit RD+GrvNow
+        bmi HitDec1
         txa
         clc
         adc RD+ScOfs
@@ -2190,7 +2237,7 @@ Hit     jsr PlayNote
         asl
         bcs HitDec
         bpl HitDec
-        dec Dec0
+HitDec1 dec Dec0
 HitDec  ldy Pend
         cpy #K_DIAG
         bne HitRow
@@ -2721,7 +2768,10 @@ BkNote  lda RD+DrumL
         tay
         lda BassF,y
 BkNote1 sta Bass
-        lda #6*4+3
+        lda #7*4+3
+        bit RD+GrvNow
+        bpl *+4
+        lda #4*4+3
         sta Vol1
         lda Drum1               ; under a drum it stays silent until that ends
         bne BkX
@@ -2746,7 +2796,7 @@ Sound   lda RD+Arp              ; a chord: run through its notes
         beq SndNext             ; frames of a step, they are full
         lda Phase
         cmp #4
-        bcc SndNote
+        bcc SndMelJ
 SndNext ldy #3
         jsr CallX
         lda RD+ArpI
@@ -2756,10 +2806,30 @@ SndArp  sta WR+ArpI
         adc RD+Arp
         tax
         jsr SetNote
+        lda #0
+        sta WR+Drum0
+SndMelJ jmp SndMel
 ; Drums are lists of waveform, volume and pitch, one place a frame. On voice 1
 ; a drum hides the bass, which goes on fading and is back when the drum ends.
 SndNote ldx RD+Drum0
         beq SndMel
+        bit RD+DrumL
+        bvs SndDrm0
+        lda Frame               ; not a drum: the note slides, by one every
+        lsr                     ; second frame
+        bcs SndSld
+        dex
+        bpl *+4
+        inx                     ; from below 0 upwards
+        inx
+        txa
+        sta WR+Drum0
+SndSld  txa
+        clc
+        adc RD+ArpI
+        sta AUDF0
+        jmp SndMel
+SndDrm0
         lda DrCV,x
         beq SndEnd0
         sta AUDV0               ; the chip uses only the low four bits
@@ -2794,7 +2864,12 @@ SndBack ldx Drum1
         and #$0F                ; the drum level: much softer than what you hit
         lsr
         lsr
-SndFull sta AUDV1
+        bpl SndSoft             ; always
+SndFull bit RD+GrvNow           ; soft parts: half
+        bpl SndSoft
+        and #$0F
+        lsr
+SndSoft sta AUDV1
         lda DrCV,x
         lsr
         lsr
@@ -2830,45 +2905,9 @@ Fliers  lda FlyX                ; none at all?
         bne FliAny
         ldx BlRow
         bmi FliRts
-FliAny  ldx #2
-FliLp   lda FlyX,x
-        cmp #NONE
-        beq FliNo
-        lsr                     ; faster and faster, to be out of the way of
-        lsr                     ; the next one
-        lsr
-        lsr
-        clc
-        adc #FLY
-        adc FlyX,x
-        cmp #153
-        bcc FliSet
-        lda #NONE
-FliSet  sta FlyX,x
-FliNo   dex
-        bpl FliLp
-
-        lda #NONE
-        sta BlRow
-        ldx FlyI                ; one at a time, without flicker: stay with the
-        lda FlyX,x              ; one that is shown until it is gone
-        cmp #NONE
-        bne FliShow
-        ldy #3
-FliNext dex
-        bpl FliTry
-        ldx #2
-FliTry  lda FlyX,x
-        cmp #NONE
-        bne FliShow
-        dey
-        bne FliNext
+FliAny  ldy #6                  ; bank 6 moves them
+        jmp CallM
 FliRts  rts
-FliShow sta BlX
-        stx FlyI
-        lda FlyRow,x
-        sta BlRow
-        rts
 
 ; ======================================================================
 
@@ -4431,9 +4470,10 @@ EvOk    sta Temp4
 CmpEndJ jmp CmpEnd
 EvLaunch
         cmp #K_DIAG
-        beq EvDiag
+        beq EvDiagJ
         cmp #K_ARC
-        beq EvDiag
+        bne *+5
+EvDiagJ jmp EvDiag
         cmp #K_CHO
         bne EvNoCho
         txa
@@ -4456,7 +4496,51 @@ EvNoFrm ldy Wait
 EvSpl2  ldy #16
 EvSplW  sty Wait
         bne EvOne
-EvBar   cmp #K_BAR              ; long note: 4 steps make a short one, 8 one
+EvBar   cmp #K_BAR
+        bne EvBar0
+        cpy #8                  ; one with enough time may bend: it goes on in
+        bcc EvBar0              ; the row above or below after 3 steps
+        lda RD+Two              ; not with two scores or two colours
+        bmi EvBar0
+        lda RD+ColL
+        bne EvBar0
+        txa
+        clc
+        adc RD+ScOfs
+        tay
+        lda Rnd+1               ; up or down, where the pitch can slide
+        bmi EvBarU
+        lda BendT-1,y
+        beq EvBarU
+        txa
+        tay
+        dey
+        bpl EvBarD              ; always
+EvBarU  lda BendT,y
+        beq EvBar00
+        txa
+        tay
+        iny
+EvBarD        cpy Shp                 ; not into the other part of a split keyboard
+        bcc EvBar00
+        cpy Shp+1
+        bcs EvBar00
+        lda Kind,y
+        bne EvBar00
+        lda Wait                ; with 12 steps the second part is longer
+        and #4                  ; (8 or 12)
+        beq *+4
+        lda #$30
+        ora #K_BAR
+        sta Kind,y
+        lda #LEAD+3
+        sta Dist,y
+        sty Note
+        lda #K_BAR
+        jmp EvOne
+EvBar00 ldy Wait
+EvBar0  lda Temp4
+        cmp #K_BAR              ; long note: 4 steps make a short one, 8 one
         bne EvOne               ; of the middle two, 12 the longest
         cpy #8
         beq EvBar8
@@ -4868,6 +4952,30 @@ MidMem0 lda #0
         rts
 MidNum  .byte 1,2,3,2           ; notes besides the lowest
 MidBits .byte 1,2,4,8,16,32,64
+
+; can a note slide from each row to the next one up? 11 for each keyboard
+        .byte 0
+BendT
+        .byte 1,0,0,1,0,1,1,1,1,1,0
+        .byte 1,1,0,1,1,1,1,1,1,1,0
+        .byte 1,1,1,1,1,1,1,1,0,1,0
+        .byte 1,0,1,0,1,1,1,1,1,1,0
+        .byte 1,1,1,0,0,0,1,1,1,1,0
+        .byte 1,0,0,1,1,1,1,1,1,1,0
+        .byte 1,1,0,1,1,1,1,1,1,1,0
+        .byte 1,0,0,0,1,1,1,1,1,1,0
+        .byte 1,0,0,1,0,1,1,1,1,1,0
+        .byte 1,1,1,0,1,1,1,0,1,1,0
+        .byte 1,1,1,1,0,1,1,1,1,1,0
+        .byte 1,0,0,1,1,0,1,1,1,1,0
+        .byte 0,0,1,1,0,1,1,1,1,1,0
+        .byte 0,1,1,1,1,1,1,0,1,1,0
+        .byte 1,1,1,1,1,0,1,1,1,1,0
+        .byte 1,1,0,0,0,0,1,1,1,1,0
+        .byte 0,0,1,0,1,1,1,1,1,1,0
+        .byte 1,1,1,0,1,1,1,1,1,1,0
+        .byte 0,0,1,1,1,1,1,0,1,1,0
+        .byte 1,1,1,1,1,0,1,1,1,1,0
 
 ; --- choose the next row: a small step, then the nearest chord note
 ;     in a row that has no ball in it ----------------------------------
@@ -5301,7 +5409,7 @@ ExtNo1
         jmp XCho
         dey
         bne *+5
-        jmp XFlyR               ; (free)
+        jmp XNote
         dey
         bne *+5
         jmp ClearX
@@ -5610,8 +5718,24 @@ ScnLp   lda Kind,x
         and #15
         cmp #K_FLY
         bne ScnLp1
-        lda #0
+        lda Dist,x              ; but in its last step go on to where it bends
+        cmp #-2                 ; (a wrong row above or below does no harm)
+        bne ScnHeld
+        lda Kind+1,x
+        ldy Dist+1,x
+        jsr ScnBend
+        beq ScnNo
+        lda Kind-1,x
+        ldy Dist-1,x
+        jsr ScnBend
+        beq ScnNo
+ScnHeld lda #0
         beq ScnPos
+ScnBend dey
+        bne ScnBenX
+        and #15
+        cmp #K_BAR
+ScnBenX rts
 ScnLp1  lda Kind,x
         and #15
         tay
@@ -6719,6 +6843,72 @@ SectTab .byte 2,2,2,2,2,2,3,3,3,3
 StyTmp4 .byte 0,1,0,0,0,0,1,-1,1,1 ; as StyTmp
 TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
+; The rest of PlayNote: how loud the note in row X is, and does it slide into
+; its pitch A? Drum0 is how far off it still is, and ArpI the pitch (as in
+; ScaleF). In soft parts a note goes on from the last one, and so does the next
+; part of a bending block; other long notes start low
+XNote   sta WR+Drum0
+        lda Vol0                ; is the last one still there?
+        cmp #8
+        bcc SlurNo
+        bit RD+GrvNow
+        bmi SlurCk
+        lda Kind,x
+        and #15
+        cmp #K_BAR
+        bne SlurOff
+SlurCk  lda RD+Drum0            ; in the same voice?
+        eor RD+ArpI
+        and #$C0
+        bne SlurNo
+        lda RD+ArpI             ; and not too far away
+        sec
+        sbc RD+Drum0
+        beq SlurOff             ; (the same note again: hit it anew)
+        clc
+        adc #8
+        cmp #17
+        bcs SlurNo
+        sbc #8-1                ; carry is clear
+        jmp SlurSet
+SlurNo  lda Kind,x
+        and #15
+        cmp #K_BAR
+        bne SlurOff
+        lda RD+Drum0
+        and #31
+        cmp #29                 ; (no lower pitch than 31)
+        bcs SlurOff
+        lda #3
+        bne SlurSet
+SlurOff lda #0
+SlurSet tay
+        lda RD+Drum0
+        sta WR+ArpI
+        tya
+        sta WR+Drum0
+        lda RD+GrvNow
+        asl
+        rol
+        rol
+        and #3
+        tay
+        lda LoudV,y
+        ldy BStep               ; the first beat of a bar is louder
+        cpy #2
+        bcc *+4
+        sbc #8
+        sta Vol0
+        lda #2
+        sta Dec0
+        lda RD+ColR,x
+        sta HitCol
+        lda #6
+        sta FlashH
+        rts
+LoudV   .byte 63,47,35,27       ; volume * 4 + 3, loud to very soft
+
+
         echo "Bank 4 left:", STUBS-*
         BANK_ENDS $5000
         org $6000
@@ -7022,6 +7212,9 @@ Extra6  dey
         dey
         bne *+5
         jmp PadMove
+        dey
+        bne *+5
+        jmp FliAny6
         jmp GrvPick             ; goes on with Drift
 
 ; The paddle's height: less on later levels, 4 more for each step of the
@@ -7192,6 +7385,7 @@ Groove  lda RD+GrvNow
         asl
         sta Temp                ; pointer in Temp and Temp2
         tya
+        and #$3F
         lsr
         lsr
         lsr
@@ -7289,13 +7483,88 @@ GrvFil  sec
         bcs GrvGo
 GrvFilY lda #5
         sta Temp4
-GrvGo   lda Temp3               ; 6 patterns for each groove, 16 bytes each
+GrvGo   lda BProg               ; loud and soft: two plans for the sections that
+        and #5                  ; lead up, two for the main ones
+        cmp #4
+        and #1
+        bcc *+4
+        ora #2
+        asl
+        asl
+        asl
+        ldx BBar
+        cpx #8
+        bcs GrvLoud             ; the end of the song is loud
+        adc BBar
+        tax
+        lda LoudTab,x
+        ldx RD+DrumL            ; the drum level has its own balance
+        beq *+4
+GrvLoud lda #0
+        sta Temp2
+        asl                     ; soft: a thin beat, but for the fills
+        bcc GrvGo1
+        lda Temp4
+        beq GrvGo1
+        cmp #5
+        beq GrvGo1
+        lda #1
+        sta Temp4
+GrvGo1  lda Temp3               ; 6 patterns for each groove, 16 bytes each
         asl
         adc Temp3
         asl
         adc Temp4
+        ora Temp2
         sta WR+GrvNow
         jmp Drift
+; for each bar of a section: $00 loud, $40, $80 soft, $C0 very soft
+LoudTab .byte $00,$00,$80,$00,$00,$00,$80,$00   ; loud, with echoes
+        .byte $00,$00,$40,$40,$00,$00,$40,$00
+        .byte $80,$80,$80,$80,$80,$80,$40,$00   ; soft, then up
+        .byte $C0,$C0,$80,$80,$80,$40,$40,$00   ; growing all the way
+; the blocks that fly away, see Fliers
+
+FliAny6 ldx #2
+FliLp   lda FlyX,x
+        cmp #NONE
+        beq FliNo
+        lsr                     ; faster and faster, to be out of the way of
+        lsr                     ; the next one
+        lsr
+        lsr
+        clc
+        adc #FLY
+        adc FlyX,x
+        cmp #153
+        bcc FliSet
+        lda #NONE
+FliSet  sta FlyX,x
+FliNo   dex
+        bpl FliLp
+
+        lda #NONE
+        sta BlRow
+        ldx FlyI                ; one at a time, without flicker: stay with the
+        lda FlyX,x              ; one that is shown until it is gone
+        cmp #NONE
+        bne FliShow
+        ldy #3
+FliNext dex
+        bpl FliTry
+        ldx #2
+FliTry  lda FlyX,x
+        cmp #NONE
+        bne FliShow
+        dey
+        bne FliNext
+        rts
+FliShow sta BlX
+        stx FlyI
+        lda FlyRow,x
+        sta BlRow
+        rts
+
 GrvPat  .byte 0,0,1,2,3,2,3,4
 DrumNo  .byte 0,cKick2-DrCV,cSnar2-DrCV,cHat-DrCV,cClap-DrCV,cTomH-DrCV,cTomM-DrCV,cTomL-DrCV,cOpen-DrCV,cRim-DrCV,cBell-DrCV,cCrash-DrCV,cKick-DrCV,cSnare-DrCV
 BarTab6 .byte 16,16,12,12,16,16,12,16,12,16 

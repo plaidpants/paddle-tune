@@ -1,6 +1,7 @@
 import sys,collections,os
 from py65.devices.mpu6502 import MPU
 E=lambda k,d=0:int(os.environ.get(k,d))
+bnd_=[0]
 rom=open(sys.argv[1],'rb').read(); N=int(sys.argv[2]); seed=int(sys.argv[3]); mode=sys.argv[4]; V=int(sys.argv[5]) if len(sys.argv)>5 else 6
 S={}
 for l in open(sys.argv[1].replace('.bin','.sym')):
@@ -57,7 +58,8 @@ m=Mem(); c=MPU(memory=m,pc=S['Start']); c.sp=255
 r=lambda n,i=0:m.ram[S[n]-128+i]
 def w(n,v): m.ram[S[n]-128]=v
 sg=lambda v:v-256 if v>127 else v
-held=lambda i:r('Kind',i)&0x8f==0x88
+nxb=lambda i:0<=i<11 and r('Kind',i)&15==5 and r('Dist',i)<=1
+held=lambda i:r('Kind',i)&0x8f==0x88 and not nxb(i-1) and not nxb(i+1)
 KK=lambda i:5 if held(i) else r('Kind',i)&15
 def DD():
     d=sg(r('DiagD'))
@@ -217,6 +219,11 @@ while len(m.lines)<N:
                 if k&15 in(1,2,3,4,9,10,11,13) and sg(r('Dist',i))<8:
                     colr[(k>>6&1,hex(c_))]+=1
         nb=[(i,sg(r('Dist',i)),r('Kind',i)) for i in range(11) if r('Kind',i)&15==5 and -3<sg(r('Dist',i))<=8]
+        if E('BND'):
+            kk=[(i,hex(r('Kind',i)),sg(r('Dist',i))) for i in range(11) if r('Kind',i)&15==5 or r('Kind',i)&0x8f==0x88]
+            if any(q[0]+1==p[0] for q in kk for p in kk) or bnd_[0]:
+                bnd_[0]=bnd_[0]-1 if not any(q[0]+1==p[0] for q in kk for p in kk) else 14
+                if f_%3==0: print('BND',f_,r('BBar'),r('BStep'),r('Phase'),kk,'pad',m.pad if 0 else r('PadTop'),'au',m.au[0]&15,m.au[2]&31,m.au[4]&15)
         ks=[r('Kind',i) for i in range(11)]; ds=[sg(r('Dist',i)) for i in range(11)]
         for i in range(11):
             k=ks[i]&15
@@ -291,7 +298,7 @@ if E('LOW'):
   for q in ('OS','VB'):
     for z in sorted([x for x in low if x[1]==q],key=lambda x:x[0])[:E('LOW')]: print(z)
 
-print('LATE',len(late_),late_[:6],'SETS',dict(dset),'COLOUR',dict(colr)); print('SILENT',[q for q in aud if q[3]<8][:5],'of',len(aud)); print('BEAT',tb[:40])
+print('LATE',len(late_),late_[:6],'SETS',dict(dset),'COLOUR',dict(colr)); print('SILENT',[q for q in aud if q[3]<5][:5],'of',len(aud)); print('BEAT',tb[:40])
 
 if TWO==2: print('PLAYERS caught',cred,'paid',pay,'scores',['%02X%02X%02X'%tuple(m.ram[S['Score']-128+o+k] for k in(2,1,0)) for o in(0,3)],'energy',r('Meter'),r('Meter',1),'pairs',len(prs),'of',len(sing),prs[:6],'alive',m.sc[S['Alive']])
 

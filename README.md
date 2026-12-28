@@ -8,7 +8,7 @@ one you hit plays a note. The game composes a new song each time and launches th
 | | |
 |---|---|
 | ![Title screen](screenshots/title.png) | ![One player](screenshots/one-player.png) |
-| ![Long notes](screenshots/long-notes.png) | ![Two players, a score each](screenshots/two-players.png) |
+| ![Bending block](screenshots/bending-block.png) | ![Two players, a score each](screenshots/two-players.png) |
 | ![Quick notes](screenshots/quick-notes.png) | ![Music test](screenshots/music-test.png) |
 
 ## Play in Stella
@@ -59,6 +59,9 @@ A ball you hit bounces off the paddle and flies away to the right.
   while the note sounds. At the end the last piece bounces off as a single block, and the
   note sounds once more. The longer ones have a gap before that last piece. If you leave
   early, the note stops and a single block bounces off at once; that costs nothing.
+- Bending block: two long bars, one row apart, the second starting where the first ends.
+  Keep the paddle on the first, then follow it up or down: the note goes on and bends
+  to the new pitch. If you don't follow, you only miss the second part.
 - Diving block: glides in, almost stops on the right, then dives.
 - Fast block: comes in at double speed.
 - Marching block: comes on in smooth surges, one on every beat.
@@ -171,6 +174,18 @@ also decides on which steps the blocks may land, so the tune is syncopated the s
 Every other section of a song changes to a related groove, and every fourth bar ends in a
 fill. `music.py` in `tester/` holds the scales, keyboards and patterns in a readable form and
 makes the tables in `game.asm`.
+
+**Loud and soft:** each bar is loud, medium, soft or very soft (`LoudTab`, `LoudV`). Sections
+take turns: soft ones that grow louder towards their end, then loud ones with a softer bar
+here and there as an echo. In soft bars the drums and the bass are softer too and the beat is
+thinner, but for the fills. The first beat of a bar is a little louder than the rest. The
+count-in, the ending and the all-drum levels stay loud.
+
+**Slurs and slides** (`XNote`, and `SndNote` in `Sound`): in soft bars notes ring longer, and when one
+comes while the last still sounds, the pitch glides over instead of starting anew. It does so only
+between notes of the same wave form that lie close together. Long notes start a little low and slide
+up into their pitch. Bending blocks glide in any bar. To switch
+all of it off, put `ldy #0` in place of `tay` after the label `SlurSet`.
 
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
