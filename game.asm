@@ -6858,43 +6858,37 @@ SlurSt2 sta WR+ArpI
         bcs *+4
         adc #4
         sta Vol0
-; How long does it sound? Dec0 is what it loses in each frame. The notes of a
-; set are clipped, all but its last one. In one part of each song (see LenOne)
-; so is every note that has another one close behind it.
+; How long does it sound? Dec0 is what it loses in each frame. Staccato is rare:
+; the first half of one bar in eight (StacBar, by the song's code; one song in
+; four has none), so that it comes back at the same place, and only in lively grooves (StacSty).
+; There a note is clipped if another one is close behind it. So 1 to 4 clipped
+; notes lead to one that rings.
         ldy Pend
         lda DecTab,y
-        cpy #K_DIAG
-        bne LenOne
-        ldy ArcMode             ; a diagonal set: are there more to come?
-        bne LenSoft
-        lda RD+DiagS
-        and #3
-        clc
-        adc DiagD
-        beq LenSing
-        bmi LenSing
-        lda #STACC
+        cmp #2
         bne LenSet
-LenSing lda #2
-LenOne  cmp #2
-        bne LenSet
-        lda BBar                ; which part is this? 0 verse, 1 chorus, 2 the
-        cmp #8                  ; other verse
-        bcs LenSoft
-        cmp #4
-        lda #1
-        bcs LenPart
-        lda BProg
-        and #4
-        lsr
-LenPart sta Temp4
-        lda RD+SongSd+1         ; and which one is clipped in this song?
+        lda RD+SongSd+1
         clc
         adc SongNo
-        and #3                  ; (3: none)
-        cmp Temp4
+        and #3
+        tay
+        lda BBar
+        cmp StacBar,y
         bne LenSoft
-        lda INTIM               ; is another note due in the next two steps?
+        lda BStep
+        cmp #8
+        bcs LenSoft
+        ldy RD+Style
+        lda StacSty,y
+        beq LenSoft
+        ldy Pend                ; a set: are there more to come?
+        cpy #K_DIAG
+        beq LenDiag
+        dey
+        beq LenOne
+        cpy #4
+        bcc LenStac
+LenOne  lda INTIM               ; is another note due in the next two steps?
         cmp #11                 ; (if there is time to look)
         bcc LenSoft
         lda DiagD
@@ -6929,10 +6923,21 @@ LenSet  sta Dec0
         lda #6
         sta FlashH
         rts
+LenDiag lda ArcMode
+        bne LenSoft
+        lda RD+DiagS
+        and #3
+        clc
+        adc DiagD
+        beq LenSoft
+        bmi LenSoft
 LenStac lda #STACC
         bne LenSet
+StacBar .byte 2,4,6,NONE        ; third bar of the verse, first or third of the chorus
+; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
+StacSty .byte 1,1,1,1,1,0,0,1,0,1
 ; by Pend, as in Kind: 0 = held
-DecTab  .byte 2, 2,STACC,STACC,STACC,    0,  2, 2,  0,  2,   2,   2,    0,    2,   2,    2
+DecTab  .byte 2, 2, 2, 2, 2,    0,  2, 2,  0,  2,   2,   2,    0,    2,   2,    2
 ; volume * 4 + 3 for each half of a bar: verse, chorus
 LoudV   .byte 43,35,31,31,35,39,43,51
         .byte 55,55,55,55,55,55,51,47

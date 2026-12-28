@@ -225,10 +225,13 @@ together. In a chorus a long note on the first beat of a bar starts a little low
 Bending blocks glide in any bar. To switch all of it off, put `lda #0` in place of `tya` after
 the label `SlurSt2`.
 
-**Staccato** (`LenOne` in `XNote`): the notes of a set are clipped, and its last one rings. In one part of
-each song (a verse, the chorus or the second verse, by the song's code; one song in four has none) so is every
-note with another one close behind it. `STACC` is how fast they fade. Slurs need a note that still rings, so
-the two never meet.
+**Staccato** (in `XNote`): rare, and always for a reason. Only the first half of one bar in eight can have it, always the
+same one in a song, so it comes back like part of the tune (`StacBar`: the third bar of the verse, or the first or third
+of the chorus; one song in four has none). The slow, ballad and bossa grooves never have it (`StacSty`). There
+1 to 4 short notes are clipped and lead to one that rings. About four songs in ten have some, at most 1 note in 10.
+The rules come from counting the staccato dots in the first violin part (or right hand) of 45 movements by Mozart, Haydn and
+Beethoven: 12 of 100 notes in the middle movement, in 25 of 100 bars, mostly in groups of 1 to 3, nearly always followed by a
+longer note, a slur or a rest, on short notes and hardly ever on long ones. Repeated notes get no more of them than others. `STACC` is how fast they fade.
 
 **Backing track:** drums and bass share one of the two voices. A drum hides the bass for
 a few frames, then the bass is back (`Sound`, `DrCV`, `DrF`, `Groove` in `game.asm`). The drums are the
