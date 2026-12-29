@@ -250,6 +250,11 @@ samba, disco, house or dembow groove, the bass stays on the home note, on steps 
 little louder. In the fourth bar step 14 is an octave higher. The walls pulse with it (not with a score each). To switch it off,
 fill `OneSty` and `WalSty` with zeros.
 
+**Slow opener** (`XStart`, `CellVer`, `GrvOpnN`, `GrvVer`): from level 2 on, songs whose code has an odd second digit and a pop,
+samba, disco, habanera, house or dembow groove start with two bars of just the beat, with two blocks in the first bar and four in
+the second. Then comes a crash, and the bass joins. Not in the two-color or drum levels. Bit 7 of `WaveN` says that it is on, until
+the first chorus. To switch it off, fill `OpnSty` with zeros. Songs to try: 022174, 031115, 064396.
+
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
 until the block has passed the paddle. Its row counts only in the first two frames; after that nothing but a touch that shows. With two players both have the reach of the thick paddle.
 

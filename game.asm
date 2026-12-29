@@ -187,7 +187,7 @@ MisAt     = ScOfs+3     ; Misses at the last hit; bit 7: slower than usual
 WaveC     = ScOfs+4     ; composer's wave * 8
 GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern;
                         ; bits 6 and 7: how loud, 0 = loud to 3 = very soft
-WaveN     = ScOfs+6     ; waves so far in this song
+WaveN     = ScOfs+6     ; waves so far in this song. Bit 7: it opens with just the beat
 StartLv   = ScOfs+7     ; level to start at, set with SELECT
 Arp       = ScOfs+8     ; middle row of the chord being played, or NONE
 ArpI      = ScOfs+9
@@ -4010,6 +4010,10 @@ RtCol1
         lda BBar
         cmp #4
         bcs ColWalY
+        bit RD+WaveN            ; (no bass yet)
+        bpl *+6
+        cmp #2
+        bcc ColWalY
         lda BProg
         and #4
         bne ColWalY
@@ -4924,6 +4928,14 @@ NewCell jsr RandBar             ; pick a rhythm cell from the wave's 8
         cpx #3                  ; and so is the last one before the end
         beq CellOne
         bcs CellCho
+        bit RD+WaveN            ; just the beat: two blocks in the first bar,
+        bpl CellVer             ; four in the second
+        cpx #1
+        beq CellOne
+        bcs CellVer
+        lda #C_HALF
+        bne CellSet
+CellVer
         cmp #C_RUN3             ; a verse has fewer notes
         beq CellRun
         cmp #C_RUN4
@@ -5780,8 +5792,11 @@ NewWave ldx Shp
         lda WavePl,x
         bne WaveNth
         lda RD+WaveN            ; first verse: 0, the others: 2
-        ldy #2
-        sty WR+WaveN
+        tay
+        ora #2
+        sta WR+WaveN
+        tya
+        and #$7F
 WaveNth sta Shp+1
         lda Level
         cmp #LISTED
@@ -7079,6 +7094,22 @@ StDrum  sbc #5
         ldx #$40
 StDrumN txa
         sta WR+DrumL
+        if RATE = 0
+; A slow opener: with a lively groove and an odd second digit in the code, a song
+; starts with two bars of just the beat, and few blocks. Then the bass joins (Groove,
+; bank 6). From level 2 on; not with two colours, and not when it is all drums
+        ora RD+ColL
+        bne StOpnN
+        lda SongNo
+        beq StOpnN
+        lda RD+SongSd
+        lsr
+        bcc StOpnN
+        ldx RD+Style
+        lda OpnSty,x
+        sta WR+WaveN
+StOpnN
+        endif
         lda SongNo
         cmp #LEVELS
         bcc LevelOk
@@ -7118,6 +7149,10 @@ LevelOk sta Level
         stx Phase               ; and on the one after, the first step begins
         rts
 
+        if RATE = 0
+; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
+OpnSty  .byte $80,$80,$80,0,$80,0,0,$80,0,$80
+        endif
 SectTab .byte 2,2,2,2,2,2,3,3,3,3
         .byte 3,3,3,3,3,3,3,3,3,3,3,3,3,3
 StyTmp4 .byte 0,0,0,0,1,0,1,-1,2,1 ; as StyTmp
@@ -7925,7 +7960,22 @@ GrvBass ldx #0
         lda RD+DrumL
         bne GrvX
         if RATE = 0
-        jmp GrvOne
+        bit RD+WaveN            ; a song that opens with just the beat: no bass
+        bpl GrvOpnN             ; in the first two bars, and a crash when it
+        ldx BBar                ; joins
+        cpx #2
+        bcc GrvX
+        bne GrvOpn4
+        lda BStep
+        bne GrvOpnN
+        lda #cCrash-DrCV
+        sta Temp
+GrvOpn4 cpx #4
+        bcc GrvOpnN
+        lda RD+WaveN
+        and #$7F
+        sta WR+WaveN
+GrvOpnN jmp GrvOne
 GrvMove
         endif
         tya
@@ -8032,6 +8082,14 @@ GrvGo   ldy #0
         bcs GrvCho
         cpx #5                  ; the verse; not the fill
         bcs GrvLvl
+        if RATE = 0
+        bit RD+WaveN            ; opens with just the beat: a fuller one, and
+        bpl GrvVer              ; not so soft
+        ldy #0
+        ldx #1
+        bne GrvLvl
+GrvVer
+        endif
         cpx #2
         bcc GrvLvl
         ldx #1
