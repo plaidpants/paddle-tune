@@ -266,7 +266,8 @@ leads back to the chorus. The minor scales are dark already and stay as they are
 **Slow opener** (`XStart`, `CellVer`, `GrvOpnN`, `GrvVer`): from level 2 on, songs whose code has an odd second digit and a pop,
 samba, disco, habanera, house or dembow groove start with two bars of just the beat, with two blocks in the first bar and four in
 the second. Then comes a crash, and the bass joins. Not in the two-color or drum levels. Bit 7 of `WaveN` says that it is on, until
-the first chorus. To switch it off, fill `OpnSty` with zeros. Songs to try: 022174, 031115, 064396.
+the first chorus. A pop song has two bars of its own here (pattern 60 and 61 in `Grooves`): off-beat kicks and claps, and a run down the toms into the
+crash. To switch it off, fill `OpnSty` with zeros. Songs to try: 022174, 031115, 064396.
 
 **Verses with few notes** (`W_FEW` in `NewWave`, `NextNote`): from level 2 on, the first verse of songs whose code ends in 2, 3, 6
 or 7 keeps to four rows next to each other, with quick pairs and notes off the beat. If none of the four rows is free, there is a

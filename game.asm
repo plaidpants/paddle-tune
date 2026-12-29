@@ -8379,7 +8379,14 @@ GrvGo   ldy #0
         bpl GrvVer              ; soft: there are few notes over it
         ldy #1
         ldx #1
+        cmp #2                  ; (A = BBar)
+        bcs GrvLvl
+        lda Temp3               ; pop: two bars of its own
         bne GrvLvl
+        lda BBar
+        adc #60                 ; (carry is clear)
+        tax
+        bne GrvLvl              ; always
 GrvVer
         endif
         cpx #2
@@ -9201,6 +9208,10 @@ Grooves
         .byte $11,$03,$03,$12,$21,$03,$22,$01,$11,$03,$03,$12,$21,$03,$32,$03
         .byte $11,$03,$03,$12,$31,$04,$22,$03,$11,$03,$01,$12,$21,$03,$34,$02
         .byte $11,$00,$00,$12,$01,$00,$02,$00,$15,$05,$05,$02,$06,$06,$07,$0D
+        if RATE = 0             ; number 60 and 61: how a pop song opens
+        .byte $11,$00,$00,$01,$04,$00,$03,$00,$00,$00,$01,$03,$04,$00,$03,$00
+        .byte $11,$00,$03,$01,$04,$00,$03,$00,$03,$00,$01,$00,$04,$05,$06,$07
+        endif
 
 Drift   lda RD+WideT            ; how high does the paddle have to be?
         beq DrfPair
