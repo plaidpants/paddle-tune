@@ -263,6 +263,13 @@ fill `OneSty` and `WalSty` with zeros.
 D dorian song its chords circle around the darker home note, that of chord 1 (A minor in C major: Am, F, Am, G), and the last one
 leads back to the chorus. The minor scales are dark already and stay as they are. To switch it off, replace the `$0F` in `SplT` with 4.
 
+**Blocks that bounce away** (`FliAny6`, `XObj`): short notes in a quick row bounce off on their own. The newest one is always shown;
+with one player missile 0 shows the one before it too. With two players it is a paddle, so there the blocks fly off faster. When a white
+block sets out while another one hops with its echo, the hopping one flies off straight on.
+
+**Wide paddle** (`WideT`, `PadWant`): it grows about 9 steps before the first chord of a wave comes into view, and goes back when the
+composer finds no room for the chord and makes it a single long note (`MidOne`). It also grows by 4 lines for each step of the multiplier.
+
 **Slow opener** (`XStart`, `CellVer`, `GrvOpnN`, `GrvVer`): from level 2 on, songs whose code has an odd second digit and a pop,
 samba, disco, habanera, house or dembow groove start with two bars of just the beat, with two blocks in the first bar and four in
 the second. Then comes a crash, and the bass joins. Not in the two-color or drum levels. Bit 7 of `WaveN` says that it is on, until

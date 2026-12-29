@@ -319,7 +319,7 @@ EchoS   ds 1            ; the note that echoes: steps since the hit * 16 + row,
 SpCol   = EchoS         ; (the title)
 FlyX    ds 3            ; short notes bouncing away: position, or NONE
 FlyRow  ds 3
-FlyI    ds 1            ; the one shown last
+FlyX2   ds 1            ; position of the one before it, or NONE
 BlRow   ds 1            ; the one shown now, or NONE
 BlX     ds 1
 BlCol   ds 1
@@ -5424,7 +5424,6 @@ FrmOne
         lda Kind,x
         jmp LateOne
 KeyLo   .byte 0,$E7,$3E         ; verse, chorus, bridge
-KeyHi   .byte 0,$39,$71
 Forms   .byte 0,1,2,3, 3,2,1,0, 0,2,1,3, 3,1,2,0
         .byte 1,0,2,3, 2,3,1,0, 1,3,2,0, 2,0,1,3
 
@@ -5514,7 +5513,7 @@ MidNo   lda INTIM               ; no time to look any further?
         bcs MidNone
         ldy Temp3
         iny
-        cpy #5
+        cpy #7                  ; (0 to 3 rows away)
         bcc MidLp
 MidNone ldx RD+MidQ             ; none: the row that was asked for
         stx Note
@@ -5525,7 +5524,11 @@ MidNone ldx RD+MidQ             ; none: the row that was asked for
         bmi MidOne              ; (but not at the end of the song)
         lda #1
         rts
-MidOne  lda #K_BAR
+MidOne  bit RD+VFull            ; just one long note: the paddle needs not be
+        bmi MidOne1             ; wide, unless another chord is on its way
+        lda #0
+        sta WR+WideT
+MidOne1 lda #K_BAR
         rts
 MidEnd  lda RD+ShNew            ; two notes: at most 3 rows apart, three: 5
         beq MidNo
@@ -5979,8 +5982,6 @@ OFFS    = *-Offs
 
 TightTab .byte 0,0,1,0,1,    3,  0, 0,  0,  0,   0,   0,    0,    0,   0,    0
 ArcTo3  ARC_TO
-SetTab  .byte 1,2,0,2
-ChordBit .byte 1,2,4,8
 ; Which chords each row belongs to: 1, 2, 4, 8 for chord 0, 1, 2, 3
 ChordTab
         .byte 6,7,8,3,9,7,8,3,9,6,7
@@ -6025,11 +6026,14 @@ SplT
         .byte 1,2,1,3,0         ;       Am F  Am G
         .byte 5,$01,$01,1,10,$0F
 WaveCho .byte W_RUNS,W_FORM,W_DIAG,W_FAST,0
-        .byte 5,$01,$01,1,10,4,0,0,0,0,0
+        .byte 5,$01,$01,1,10,4
+KeyHi   .byte 0,$39,$71,0,0
         .byte 0,$00,$00,0,5,4
 MidNum  .byte 1,2,3,2,0
-        .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
-        .byte 5,$00,$3F,0,10,4,0,0,0,0,0
+        .byte 0,$00,$00,0,5,$0F
+ChordBit .byte 1,2,4,8,0
+        .byte 5,$00,$3F,0,10,4
+SetTab  .byte 1,2,0,2,0
         .byte 5,$01,$01,1,10,$0F,0,0,0,0,0
         .byte 5,$01,$01,1,10,4,0,0,0,0,0
         .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
@@ -8428,44 +8432,42 @@ LoudTab .byte $40,$80,$80,$80,$80,$80,$40,$40
         .byte $00,$00,$00,$00,$00,$00,$00,$40
 ; the blocks that fly away, see Fliers
 
-FliAny6 ldx #2
-FliLp   lda FlyX,x
+FliAny6 lda #NONE               ; the newest one is shown, and the one before it if
+        sta BlRow               ; there is a missile for it (see XObj)
+        sta FlyX2
+        ldx #2
+FliNext lda FlyX,x
         cmp #NONE
-        beq FliNo
+        beq FliNxt2
         lsr                     ; faster and faster, to be out of the way of
         lsr                     ; the next one
         lsr
         lsr
         clc
         adc #FLY
+        ldy RD+Two              ; (two players: only one is seen, so be quick)
+        beq *+4
+        adc #4
         adc FlyX,x
         cmp #153
         bcc FliSet
         lda #NONE
+        sta FlyX,x
+        bne FliNxt2             ; always
 FliSet  sta FlyX,x
-FliNo   dex
-        bpl FliLp
-
-        lda #NONE
-        sta BlRow
-        ldx FlyI                ; one at a time, without flicker: stay with the
-        lda FlyX,x              ; one that is shown until it is gone
-        cmp #NONE
-        bne FliShow
-        ldy #3
-FliNext dex
-        bpl FliTry
-        ldx #2
-FliTry  lda FlyX,x
-        cmp #NONE
-        bne FliShow
-        dey
-        bne FliNext
-        rts
-FliShow sta BlX
-        stx FlyI
+        ldy BlRow
+        bmi FliNew
+        cmp BlX
+        bcs FliOld
+        ldy BlX
+        sty FlyX2
+FliNew  sta BlX
         lda FlyRow,x
         sta BlRow
+        bpl FliNxt2             ; always
+FliOld  sta FlyX2
+FliNxt2 dex
+        bpl FliNext
         rts
 
         if RATE = 0
@@ -9858,11 +9860,26 @@ HelpC5
 ; for the short note.
 XObj    lda #HIDDEN
         sta WR+M0Y
-        lda ArcMode
-        bne ObArc
         lda DiagD
-        cmp #$80
+        cmp #$80                ; (ArcMode may be left from the last one)
         beq ObNone
+        lda EchoS               ; a white block sets out while another one hops
+        bmi ObWhite             ; away: that one flies off straight on
+        tax
+        and #15
+        cmp #ECHONLY
+        beq ObWhite
+        sta FlyRow+2
+        txa
+        ora #ECHONLY
+        sta EchoS
+        and #$F0
+        clc
+        adc Sub
+        adc #HIT_X
+        sta FlyX+2
+ObWhite lda ArcMode
+        bne ObArc
         jmp XSet
 ObNone  lda EchoS
         bmi ObArc
@@ -9910,7 +9927,14 @@ ObShort lda #HIDDEN
         dex
         txa
         sta WR+P0X
-        rts
+        ldx FlyX2               ; one player: missile 0 has the one before it
+        inx
+        beq ObSh2
+        txa
+        sta WR+M0X
+        lda RD+P0Y
+        sta WR+M0Y
+ObSh2   rts
 
 ; an arc ball: comes in straight, then flies out and back
 XDiag   lda DiagD
