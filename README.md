@@ -50,9 +50,10 @@ controls and then Stella's keys, each for about 8 seconds. What is set now is ye
 with three songs four levels apart: 1, 5 and 9, then 2, 6 and 10, and so on up to 12 (or from the level set with SELECT);
 a paddle button (click) leaves it. SELECT also works in the first seconds of the demo ROMs.
 
-**Force shield:** press your paddle's button during a song. For about a beat a sparkling line runs from top to bottom, and every
+**Force shield:** press your paddle's button during a song. For about two beats a sparkling line runs from top to bottom, and every
 block that arrives bounces off and plays its note, in both colors. It costs a quarter of a full energy bar, and what it catches gives no
-points and no energy. With too little energy, or while the beat counts you in, nothing happens. In a team game both players' shields use the shared energy.
+points and no energy. With too little energy, or while the beat counts you in, nothing happens. In a team game both players' shields use the shared energy. In its
+last beat the line gets darker and flashes, so you can see it end.
 
 ![Force shield](screenshots/force-shield.png)
 
@@ -275,7 +276,7 @@ switches it off), bit 6 is set while it plays. `XStart` also decides about the a
 Songs to try: 022074, 030084.
 
 **Force shield** (`XShld` in bank 4 for the button, `ShUp6` and `ShDown` in bank 6, `PADDLE` and `SPARKS` in bank 5, `ScCol` in bank 2):
-`SH_COST` is the energy it takes (of 16), `SH_LEN` how many steps it lasts (4 steps are a beat). While it is up, `PadH` is `SHIELD`, so
+`SH_COST` is the energy it takes (of 16), `SH_LEN` how many steps it lasts (4 steps are a beat). `ColShim` makes the last three steps flash and fade. While it is up, `PadH` is `SHIELD`, so
 high that `Touch` always says yes, and `Rob1` or `Rob2` keeps the real height. The paddle is drawn in one frame and the sparks in the next.
 
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,

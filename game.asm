@@ -164,7 +164,8 @@ HIDDEN    = FIELD_H+8   ; as the line of something that does not show
 SHIELD    = 245         ; PadH meanwhile: so high that Touch always says yes. The real
                         ; height is in Rob1 or Rob2, for a computer has no shield
 SH_COST   = 4           ; energy, of 16
-SH_LEN    = 5           ; steps, up to 15; 4 steps are a beat
+SH_LEN    = 10          ; steps, up to 15; 4 steps are a beat. In the last three it
+                        ; flashes and fades (ShCol, bank 2)
 
 ; ======================================================================
 ; Extra RAM on the cartridge: written at one address, read at another
@@ -4138,24 +4139,10 @@ ScCard  cpy #S_CARD
 ScBlue  lda #$9C
 ScCol   sta WR+ScoreCol
         if RATE = 0
-        lda Frame               ; a shield shimmers in every other frame, see Field2
-        lsr
-        bcc ColShX
-        and #6
-        ora #$A8
-        ldx #SHIELD
-        cpx PadH2
-        bne *+4
-        sta BlCol
-        cpx PadH
-        bne ColShX
-        ldy RD+Two
-        beq ColSh1
-        sta COLUP0
+        jmp ColShim
+        else
         rts
-ColSh1  sta BlCol
         endif
-ColShX  rts
 ColVs   stx Temp                ; each on their own: both may flash
         ldy Mult+1
         lda WallTab-1,y
@@ -4184,6 +4171,48 @@ ColVs3  stx COLUP0
         lda #COL_ONE^COL_PAD
 ColVs4  eor #COL_PAD
         jmp ColScr
+        if RATE = 0
+ColShim lda Frame               ; a shield shimmers in every other frame, see Field2
+        lsr
+        bcc ColShX
+        ldx #SHIELD
+        cpx PadH2
+        bne ColSh1
+        lda Timer
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr ShCol
+        sta BlCol
+ColSh1  cpx PadH
+        bne ColShX
+        lda Timer
+        and #15
+        jsr ShCol
+        ldy RD+Two
+        beq ColSh2
+        sta COLUP0
+        rts
+ColSh2  sta BlCol
+ColShX  rts
+; the colour of a shield with A steps to go. At the end it flashes, darker each time
+ShCol   cmp #4
+        bcs ShCol1
+        asl
+        ora #$A0
+        tay
+        lda Frame
+        and #4
+        beq ShCol2              ; (black: not to be seen)
+        tya
+ShCol2  rts
+ShCol1  lda Frame
+        lsr
+        and #6
+        ora #$A8
+        rts
+        endif
 WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
         if RATE = 0
 WalSty  .byte 1,1,1,0,0,0,0,1,0,1 ; as OneSty
@@ -7597,7 +7626,7 @@ LenEchX jmp LenSoft
 ; by Pend, as in Kind: 0 = held
 DecTab  .byte 2, 2, 2, 2, 2,    0,  2, 2,  0,  2,   2,   2,    0,    2,   2,    2
 ; volume * 4 + 3 for each half of a bar: verse, chorus
-LoudV   .byte 43,35,31,31,35,39,43,51
+LoudV   .byte 47,43,43,43,43,43,47,51
         .byte 55,55,55,55,55,55,51,47
 
 
@@ -8337,8 +8366,8 @@ GrvGo   ldy #0
         bcs GrvLvl
         if RATE = 0
         bit RD+WaveN            ; opens with just the beat: a fuller one, and
-        bpl GrvVer              ; not so soft
-        ldy #0
+        bpl GrvVer              ; soft: there are few notes over it
+        ldy #1
         ldx #1
         bne GrvLvl
 GrvVer
@@ -8363,9 +8392,11 @@ GrvLvl  stx Temp4
         bpl *+6                 ; the soft part of a bridge: very soft
         bcc *+4
         ora #$40
-        .byte $2C
-GrvLou0 lda #0
-        sta Temp2
+        jmp GrvLou1
+GrvLou0 lda BBar                ; (the count-in and the crash after it: $40)
+        and #$80
+        lsr
+GrvLou1 sta Temp2
 GrvGo1  lda Temp3               ; 6 patterns for each groove, 16 bytes each
         asl
         adc Temp3
