@@ -171,19 +171,19 @@ shows the high score (red) and the level you reached (blue). Press the button (c
 to hear a song again (see Song codes).
 
 **Levels:** each level is one song. It closes with a short melody and one of four
-endings, never the same twice running: a long note and a rising run, a sudden stop,
-four quick notes and a falling run, or a big chord. The tempo changes
+endings, never the same twice running: a long note, one short note, four quick notes or a
+big chord. Each is followed by a run of six notes, with blocks that fly off from the bottom
+to the top (after the four quick notes from the top down). Then comes the graph. The tempo changes
 only slightly, one small step per beat, where a new section starts, and never
-during a long note or a bouncing arc (`Drift`, `WaveTmp`). After the ending, every row that
-lights up is worth 10 points; each miss leaves one row dark, and a perfect song
+during a long note or a bouncing arc (`Drift`, `WaveTmp`). In the graph every row that
+lights up plays its own note and is worth 10 points; each miss leaves one row dark, and a perfect song
 earns 100 more. Levels get
 harder up to level 24. The aim: ordinary players reach level 10, experienced ones
 level 20. Energy is full again at the start of each level.
 
 The closing melody (`OutRow`) is five different rows that walk to the key note, because a row
-is only free again after about 12 steps. The runs at the end (`BassF`) and the bonus count
-(`Tally`) play the notes of the key chord. After misses the bonus run starts later, so that
-it always ends on the key note.
+is only free again after about 12 steps. The run (`BkRun`) has six
+notes for each keyboard (`BassF`). The graph (`Tally`) plays the note of each row, no tune.
 
 **Within reach:** the last steps of each part stay empty (`CmpNow`), so there is time to get to
 the start of the next one. On a split keyboard the tune changes between the two parts near

@@ -60,7 +60,7 @@ WALL_H    = 4
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 49          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 50          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -149,10 +149,10 @@ M_ARC     = 1           ; arc ball coming in
 M_BOUNCE  = 2           ; arc ball in its arc
 
 ; EndTyp, how a song closes
-E_LONG    = 0           ; slows down, long note, the chord runs up
-E_COLD    = 1           ; in tempo, stops dead on one short note
-E_RUN     = 2           ; four quick notes, then the chord runs down
-E_CHORD   = 3           ; slows down to a big chord
+E_LONG    = 0           ; slows down, long note, a run up
+E_COLD    = 1           ; in tempo, one short note, at once a run up, stops dead
+E_RUN     = 2           ; four quick notes, then a run down
+E_CHORD   = 3           ; slows down to a big chord, then a run up
 
 COL_MISS  = $44
 COL_PAD   = $0E
@@ -2272,14 +2272,9 @@ Tally   ldx Note
         adc Misses
         cmp #ROWS
         bcs TallyEnd
-        ldy #3                  ; three blocks
-        sty Kind,x
-        sty Dist,x
-        cmp #5                  ; the chord runs up, twice: after misses it starts
-        bcs *+4                 ; later, so that it always ends on the key note
-        adc #7
-        sbc #5
-        jsr FinNote
+        lda #3                  ; three blocks, and the note of their row
+        sta Kind,x
+        sta Dist,x
         jsr PlayNote
         inc Note
         lda #9
@@ -2590,12 +2585,6 @@ PlayTwo ldy #17                 ; (both in bank 4)
         bne PlayDr1
 PlayDrm ldy #16
 PlayDr1 jmp CallX
-FinNote clc                     ; X = the row of note A of the last run
-        adc RD+ScOfs
-        tax
-        lda FinRow,x
-        tax
-        rts
 SetNote txa                     ; pitch of row X in this level's scale
         clc
         adc RD+ScOfs
@@ -3077,8 +3066,8 @@ BkSame  cpy #9
         tax
         lda OutBeat,x
         jmp BkCode
-; Last bar: C in the bass under the last note. Then the C chord may run up
-; or down, and a ball flies off for every note.
+; Last bar: C in the bass under the last note. Then a run up or down, and a ball
+; flies off for every note.
 BkFinal lda BStep
         beq BkLow
         ldx RD+EndTyp
@@ -3088,10 +3077,14 @@ BkFinal lda BStep
 BkFin2  dex
         bmi BkLong              ; E_LONG
         dex
-        bmi BkFinX                 ; E_COLD
+        bmi BkCold              ; E_COLD
+        bne BkLong              ; E_CHORD
         beq BkRunDn             ; E_RUN
-        cmp #6                  ; E_CHORD: the bass once more
-        beq BkLowJ
+BkCold  cmp #8                  ; at once: step 2 to 7
+        bcs BkFinX
+        sbc #2-1                ; carry is clear
+        bcc BkFinX
+        bcs BkRun
 BkFinX  rts
 BkLowJ  jmp BkLow
 BkRunDn cmp #11
@@ -3109,13 +3102,19 @@ BkLong  cmp #7
         cmp #14
         bcs BkFinX
         sbc #8-1                ; step 8 to 13
-BkRun   tay                     ; note 0 to 5 of the chord; the blocks are stairs
+BkRun   tax                     ; note 0 to 5 of the run; the blocks are stairs
+        asl                     ; from the bottom to the top, or down
+        tay
         lda #K_FLY
-        sta Kind+5,y
+        sta Kind,y
         lda #HIT_X
-        sta Dist+5,y
-        tya
-        jsr FinNote
+        sta Dist,y
+        txa
+        clc
+        adc RD+ScOfs
+        tax
+        lda FinRow,x
+        tax
         jsr PlayOn
         lda BStep
         cmp #13
@@ -3449,30 +3448,29 @@ DrF     .byte 0
 RowY    ROW_LINES
 
 ; For each scale: the bass notes of chords 0 to 3 (0 is the home chord, 2 and 3
-; lead back to it) and one for the end, as in ScaleF; and rows of the home chord
-; that run up at the end, all in one part of a split keyboard,
-; from the key note to the key note
+; lead back to it) and one for the end, as in ScaleF; and the six rows
+; of the run at the end, up or down, all in one part of a split keyboard
 BassF
-        .byte $4F,$52,$57,$50,$4F, 5,7,8,7,8,10 ; C major, 5 notes
+        .byte $4F,$52,$57,$50,$4F, 5,6,7,8,9,10 ; C major, 5 notes
         .byte $52,$4F,$57,$50,$52, 0,3,5,7,9,10 ; A minor
-        .byte $C6,$52,$50,$4F,$C6, 5,7,8,10,7,5 ; D dorian
-        .byte $4F,$52,$57,$50,$4F, 5,7,8,7,8,10 ; C major with B
-        .byte $52,$C6,$57,$50,$52, 5,7,8,7,8,10 ; A harmonic minor
+        .byte $C6,$52,$50,$4F,$C6, 5,6,7,8,9,10 ; D dorian
+        .byte $4F,$52,$57,$50,$4F, 5,6,7,8,9,10 ; C major with B
+        .byte $52,$C6,$57,$50,$52, 5,6,7,8,9,10 ; A harmonic minor
         .byte $52,$4F,$C6,$1F,$52, 1,2,4,5,8,10 ; A minor, 5 notes
-        .byte $1A,$1F,$4F,$C6,$1A, 5,4,5,7,5,10 ; G major
-        .byte $1F,$1A,$52,$50,$1F, 5,7,9,7,10,9 ; E minor, 5 notes
-        .byte $C6,$50,$1A,$52,$C6, 5,7,8,7,6,5 ; D major
-        .byte $52,$4F,$57,$50,$52, 5,7,9,7,6,5 ; A minor, eastern
+        .byte $1A,$1F,$4F,$C6,$1A, 5,6,7,8,9,10 ; G major
+        .byte $1F,$1A,$52,$50,$1F, 5,6,7,8,9,9 ; E minor, 5 notes
+        .byte $C6,$50,$1A,$52,$C6, 5,6,7,8,9,5 ; D major
+        .byte $52,$4F,$57,$50,$52, 5,6,7,8,9,5 ; A minor, eastern
         .byte $4F,$52,$57,$50,$4F, 1,3,5,7,8,10 ; C major, 5 notes
-        .byte $52,$4F,$57,$50,$52, 5,7,8,7,8,10 ; A minor
-        .byte $C6,$52,$50,$4F,$C6, 5,7,8,7,6,5 ; D dorian
+        .byte $52,$4F,$57,$50,$52, 5,6,7,8,9,10 ; A minor
+        .byte $C6,$52,$50,$4F,$C6, 5,6,7,8,9,5 ; D dorian
         .byte $4F,$52,$57,$50,$4F, 1,3,5,7,8,10 ; C major with B
-        .byte $52,$C6,$57,$50,$52, 1,3,4,5,7,5 ; A harmonic minor
-        .byte $52,$4F,$C6,$1F,$52, 5,6,8,6,8,10 ; A minor, 5 notes
-        .byte $1A,$1F,$4F,$C6,$1A, 5,4,5,7,5,10 ; G major
-        .byte $1F,$1A,$52,$50,$1F, 5,6,8,9,10,5 ; E minor, 5 notes
-        .byte $C6,$50,$1A,$52,$C6, 1,4,5,7,4,5 ; D major
-        .byte $52,$4F,$57,$50,$52, 1,2,4,5,7,5 ; A minor, eastern
+        .byte $52,$C6,$57,$50,$52, 1,2,3,4,5,5 ; A harmonic minor
+        .byte $52,$4F,$C6,$1F,$52, 5,6,7,8,9,10 ; A minor, 5 notes
+        .byte $1A,$1F,$4F,$C6,$1A, 5,6,7,8,9,10 ; G major
+        .byte $1F,$1A,$52,$50,$1F, 5,6,7,8,9,9 ; E minor, 5 notes
+        .byte $C6,$50,$1A,$52,$C6, 1,2,3,4,5,5 ; D major
+        .byte $52,$4F,$57,$50,$52, 1,2,3,4,5,5 ; A minor, eastern
         .byte 0,0,0,0,0, 1,3,5,7,8,10 ; drums
 FinRow  = BassF+5
 KICK2   = cKick2-DrCV
@@ -3486,7 +3484,7 @@ TOML    = cTomL-DrCV
 ThreeTo .byte 0,1,2,4,5,6,8,9,10,12,13,14       ; steps of 12 to steps of 16
 BarTab1 .byte 16,16,16,12,16,16,12,16,12,16 ; as BarTab
 RitTab  .byte 0,$FF,1,0         ; for each ending: slow down when these are 0
-EndLen  .byte 15,8,15,13        ; steps in the last bar
+EndLen  .byte 15,10,15,15        ; steps in the last bar
 OutBeat .byte KICK2|$80,0,$80,0,SNAR2,0,$80,0
         .byte KICK2|$80,0,$80,0,SNARE,TOMH,TOMM,TOML
         echo "Bank 1 left:", STUBS-*
