@@ -268,6 +268,10 @@ with one player missile 0 shows the one before it too. With two players it is a 
 hops away with its echo is missile 0 with one player, so it goes on while a white block is out. With two players it is player 0, and a white
 block that sets out takes its place.
 
+**Low notes** (`LowTab`, `LenLow` in bank 4, `VShape` in bank 0): from C4 down, a note starts with one silent frame, then a loud start that
+fades fast (`PLUCK`), then a soft rest that rings. So a set of low notes does not run together. The bass gets half as loud under it.
+`Dec0` is negative while the silent frame lasts. Long notes and clipped ones are left alone (`PlayOn`).
+
 **The end of a long note** (`BarLook`, `BarEndO`): the small block at its end plays the note once more. `BarEndO` sets the length so that this
 comes on a beat or halfway between two, and not in the next bar where that can be helped (`BarEnds`). A long note that goes on in another
 row does so after 4 steps, or 3 where that is a beat, and only in a row that fits the chord.

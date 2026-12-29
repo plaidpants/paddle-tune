@@ -134,6 +134,8 @@ LOOSE     = $80         ; in Kind: a long note that was missed or left over from
                         ; a chord. It bounces off whatever paddle it meets
 ECHONLY   = 15          ; in EchoS
 ECHASK    = $E0         ; + row: can it echo?
+LOWNOTE   = $13         ; from here on (in voice 12 or 1) a pitch is low: C4 and below
+PLUCK     = 5           ; Dec0 of a low note at its start, see VShape
 STACC     = 9           ; Dec0 of a clipped note: gone in 5 or 6 frames
 LONGFLY   = $80         ; in Kind: K_FLY is a long note that the paddle takes in
 WIDE      = $20         ; in Kind, with 1: an accent, twice as wide
@@ -592,8 +594,8 @@ BtnLft  sta Temp
         stx Temp2
         ora Temp2
         sta WSYNC
-        sta WR+BtnOld
-        ldy #31                 ; time for the lines above the picture
+        jmp VShape
+VShapeX ldy #31                 ; time for the lines above the picture
         lda RD+Two
         bpl VbTime
         lda Playing             ; (not on the title and final score)
@@ -1809,7 +1811,9 @@ BarTab0 .byte 16,16,16,12,16,16,12,16,12,16
 BeatTab .byte 4,4,4,4,4,4,3,4,3,4
 ; Can the note that was just hit echo? Is it free for 4 steps, or 3 where a
 ; phrase ends? This waits for a frame with time for it: the next one, mostly
-EchLook ldy Playing
+EchLook ldy Dec0                ; (a low note has not begun yet)
+        bmi EchLkX
+        ldy Playing
         cpy #S_PLAY
         bne EchLkX
         ldy INTIM
@@ -1856,6 +1860,30 @@ EchYes  lda #2
         sta Dec0
 EchSet  sty EchoS
 EchLkX  jmp EchDone
+; Low notes, so that a set of them does not run together: silent for one frame
+; (XNote made Vol0 0 and Dec0 the volume, negative, and Sound turns that round),
+; then a clear start that fades fast, and a soft rest that rings. The bass
+; under it makes room. This runs in the vertical sync, where time is free.
+VShape  sta WR+BtnOld
+        lda Dec0
+        bpl VShRest
+        lda Vol0                ; (Sound had no time yet)
+        beq VShOk
+        clc                     ; (63 at most)
+        adc #3
+        sta Vol0
+        lda #PLUCK
+        sta Dec0
+        lsr Vol1
+VShOk   jmp VShapeX
+VShRest cmp #PLUCK
+        bne VShOk
+        lda Vol0
+        cmp #32
+        bcs VShOk
+        lda #1
+        sta Dec0
+        bne VShOk               ; always
         echo "Bank 0 left:", STUBS-*
         BANK_ENDS $1000
 
@@ -2545,12 +2573,7 @@ PlayN1  lda #NONE
         and #OWN2
         bne PlayTwo
 PlayMel jsr SetNote
-        txa
-        clc
-        adc RD+ScOfs
-        tay
-        lda ScaleF,y            ; bank 4 does the rest: loudness and slides
-        ldy #6
+        ldy #6                  ; bank 4 does the rest: loudness and slides
         jmp CallX
 PlayCol lda RD+ColR,x
         sta HitCol
@@ -2592,6 +2615,7 @@ SetNote txa                     ; pitch of row X in this level's scale
         adc RD+ScOfs
         tay
         lda ScaleF,y            ; the chip ignores the high bits
+        sta WR+Drum0            ; (for XNote)
         sta AUDF0
         asl
         rol
@@ -2925,7 +2949,7 @@ LateP1  txa
         lda #8*4+3
         sta Vol0
         bne LateDec
-LateNew jsr PlayNote
+LateNew jsr PlayOn
 LateDec lda Kind,x              ; its end rings out; until then it is held
         asl
         lda #1
@@ -2977,10 +3001,18 @@ GameOver
         ldy #10
         jsr CallX
         ldx #0                  ; one long low note
-        jsr PlayNote
+        jsr PlayOn
         lda #1
         sta Dec0
         rts
+
+; For notes that get their own Dec0: undo the gap before a low one, see VShape
+PlayOn  jsr PlayNote
+        lda Dec0
+        bpl PlayOnX
+        eor #$FF
+        sta Vol0
+PlayOnX rts
 
 AddFly  ldy #2
 AddLp   lda FlyX,y
@@ -3103,7 +3135,7 @@ BkRun   sta Temp                ; note 0 to 5 of the chord
         sta Dist,x
         lda Temp
         pha
-        jsr PlayNote
+        jsr PlayOn
         pla
         sta Temp
         lda BStep
@@ -3238,8 +3270,8 @@ SndMel  lda Vol0
         sta AUDV0
         lda Vol0
         sec
-        sbc Dec0
-        bcs Snd0
+        sbc Dec0                ; (Dec0 can be negative, see VShape)
+        bpl Snd0
         lda #0
 Snd0    sta Vol0
 SndBack ldx Drum1
@@ -7569,11 +7601,10 @@ StyTmp4 .byte 0,0,0,0,1,0,1,-1,2,1 ; as StyTmp
 TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
 ; The rest of PlayNote: how loud the note in row X is, and does it slide into
-; its pitch A? Drum0 is how far off it still is, and ArpI the pitch (as in
+; its pitch, in Drum0? Drum0 is how far off it still is, and ArpI the pitch (as in
 ; ScaleF). In soft parts a note goes on from the last one, and so does the next
 ; part of a bending block; other long notes start low
-XNote   sta WR+Drum0
-        ldy EchoS               ; an echo ends here, and nothing slides from it
+XNote   ldy EchoS               ; an echo ends here, and nothing slides from it
         lda #NONE
         sta EchoS
         iny
@@ -7590,6 +7621,9 @@ XNote   sta WR+Drum0
         lda BStep
         and #3
         beq SlurOff
+        ldy RD+Drum0            ; (low ones never: they would run together)
+        lda LowTab,y
+        bne SlurOff
         lda RD+ArpI
         and #$20
         bne SlurOff
@@ -7684,9 +7718,15 @@ SlurSt2 sta WR+ArpI
         lsr
         lsr
         lsr
+        tay
         bne *+4
-        lda #3
-        jmp LenSet
+        ldy #3
+        sty Dec0                ; (low ones: see LenLow)
+        ldy RD+ArpI
+        lda LowTab,y
+        bne LenLowJ
+        jmp LenCol
+LenLowJ jmp LenLow
 AccNo
 ; How long does it sound? Dec0 is what it loses in each frame. Staccato is rare:
 ; the first half of one bar in eight (StacBar, by the song's code; one song in
@@ -7741,19 +7781,29 @@ LenLoop lda Kind,y
         bcc LenStac
 LenNext dey
         bpl LenLoop
-LenSoft lda #2
-        bit RD+GrvNow           ; soft parts ring longer, and so do the low
-        bmi LenLong             ; notes (voice 1)
+LenSoft ldy RD+ArpI
+        lda LowTab,y
+        bne LenLow
+        lda #2
+        bit RD+GrvNow           ; soft parts ring longer, and so does
+        bmi LenLong             ; voice 12
         bit RD+ArpI
         bmi LenSet
         bvc LenSet
 LenLong lda #1
 LenSet  sta Dec0
+LenCol
         lda RD+ColR,x
         sta HitCol
         lda #6
         sta FlashH
         rts
+LenLow  lda Vol0                ; a low note: see VShape, bank 0. (This is all
+        eor #$FF                ; that there is time for with two scores)
+        sta Dec0
+        lda #0
+        sta Vol0
+        beq LenCol              ; always
 LenDiag lda ArcMode
         bne LenSoft
         lda RD+DiagS
@@ -7764,6 +7814,13 @@ LenDiag lda ArcMode
         bmi LenSoft
 LenStac lda #STACC
         bne LenSet
+; Is it a low pitch? As in ScaleF, bit 5 does not count
+LowTab
+PITCH   SET 0
+        REPEAT 256
+        .byte (PITCH >= $C0) || ((PITCH < $80) && ((PITCH & $1F) >= LOWNOTE || PITCH >= $40))
+PITCH   SET PITCH+1
+        REPEND
 StacBar .byte 2,4,6,NONE        ; third bar of the verse, first or third of the chorus
 ; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
 AccSty4 .byte 1,0,1,0,0,0,0,1,0,0
