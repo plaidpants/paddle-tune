@@ -159,6 +159,12 @@ COL_ONE   = $2A         ; the colours of a two-colour level
 COL_TWO   = $9C
 NONE      = $FF
 HIDDEN    = FIELD_H+8   ; as the line of something that does not show
+; The shield: a press of the paddle's button. While it is up, that paddle touches
+; every block (PadMove, bank 6)
+SHIELD    = 245         ; PadH meanwhile: so high that Touch always says yes. The real
+                        ; height is in Rob1 or Rob2, for a computer has no shield
+SH_COST   = 4           ; energy, of 16
+SH_LEN    = 5           ; steps, up to 15; 4 steps are a beat
 
 ; ======================================================================
 ; Extra RAM on the cartridge: written at one address, read at another
@@ -217,7 +223,7 @@ SAYWHO    = $0C         ; not 0: show who plays; counts down
 NEWCODE   = $20         ; a new game: make a new code
 LISTEN    = $40         ; the computer plays a song again, just to listen
 SOMEDONE  = $10         ; at least one song was finished in this game
-Rob1      = Digs+12     ; the line where each computer wants its middle
+Rob1      = Digs+12     ; the line where each computer wants its middle (or see SHIELD)
 HitBy     = Digs+13     ; not 0: the second player hit the last note. Each on
                         ; their own: bit 0 = player 1, bit 1 = player 2
 TempoB    = Digs+14     ; frames per beat
@@ -284,7 +290,7 @@ Mult    ds 2            ; points per note, 1 to 4
 Streak  ds 2
 Misses  ds 1            ; in this song
 Score   ds 6            ; decimal, low byte first
-Timer   ds 1
+Timer   ds 1            ; during a song: steps left of the shields, player 2's * 16
 Tempo   ds 1            ; frames in this step
 Phase   ds 1            ; frame in step
 Sub     ds 1            ; pixels moved in this step
@@ -1833,16 +1839,10 @@ NoReset lda RD+BtnOld           ; bit 7: first paddle's button, 6: the second
         bit RD+Comp
         bmi InDem
         bvs InListn
-        lda Temp3
+        lda Temp3               ; a button during a song: bank 4
         beq ReadPadJ
-        lda RD+Two              ; the second button during a game for two: the
-        beq ReadPadJ            ; computer gives way, or takes over again
-        bit Temp3
-        bvc ReadPadJ
-        lda RD+Comp
-        eor #2
-        ora #SAYWHO*2/3         ; and say so
-        sta WR+Comp
+        ldy #15
+        jsr CallX
         jmp ReadPad
 InDem   lda Playing             ; the demo: one song with its bonus notes, or
         cmp #S_HOLD             ; until a button
@@ -2310,6 +2310,8 @@ JudgeX2 rts
 ; A = 0: anyone, 1 or 2. Keeps X, Y
 Owner   lda RD+ColL
         beq OwnerX
+        lda Timer               ; a shield takes them all, too
+        bne OwnerAn
         lda RD+Alive            ; the only one left takes them all
         cmp #3
         bne OwnerAn
@@ -2455,8 +2457,7 @@ Hit     jsr PlayNote
 DiagHit lda ArcMode
         bne DiagLst
         ldy #8                  ; diagonal: bank 4 sees to it
-        jsr CallX
-        jmp HitCnt
+        bne HitCall             ; always
 DiagLst lda #0                  ; an arc ball bounces away: like a diagonal one
         sta ArcMode
         lda #$10
@@ -2506,6 +2507,9 @@ Credit  lda RD+MisAt
         and #$80
         ora Misses
         sta WR+MisAt
+        lda PadH,x              ; the shield did it: no energy, no points
+        cmp #SHIELD
+        beq HitX
         lda Meter,x
         cmp #ENERGY
         bcs HitFull
@@ -4133,7 +4137,25 @@ ScCard  cpy #S_CARD
         bcs ScGreen
 ScBlue  lda #$9C
 ScCol   sta WR+ScoreCol
+        if RATE = 0
+        lda Frame               ; a shield shimmers in every other frame, see Field2
+        lsr
+        bcc ColShX
+        and #6
+        ora #$A8
+        ldx #SHIELD
+        cpx PadH2
+        bne *+4
+        sta BlCol
+        cpx PadH
+        bne ColShX
+        ldy RD+Two
+        beq ColSh1
+        sta COLUP0
         rts
+ColSh1  sta BlCol
+        endif
+ColShX  rts
 ColVs   stx Temp                ; each on their own: both may flash
         ldy Mult+1
         lda WallTab-1,y
@@ -4161,11 +4183,7 @@ ColVs3  stx COLUP0
         beq ColVs4
         lda #COL_ONE^COL_PAD
 ColVs4  eor #COL_PAD
-        if RATE
         jmp ColScr
-        else
-        bne ColScr
-        endif
 WallTab .byte $06,$94,$64,$26   ; wall colour for each multiplier
         if RATE = 0
 WalSty  .byte 1,1,1,0,0,0,0,1,0,1 ; as OneSty
@@ -6084,6 +6102,10 @@ OutKind .byte K_BAR|$30,1,4,0           ; the last note for each ending
 
 Extras  cpy #14                 ; (first: two scores have little time)
         beq XTouch
+        if RATE = 0
+        bcc *+5
+        jmp XShld
+        endif
         dey
         bpl *+5
         jmp XSplit
@@ -6192,6 +6214,66 @@ XTouCmp sec
         rts
 XTouNo  clc
         rts
+        if RATE = 0
+; The buttons during a song: a shield for SH_COST energy, if there is more than that.
+; When the second player is a computer, the second button takes over (and SELECT
+; gives it back: ShUp6, bank 6)
+ShX     rts
+XShld   lda Playing
+        cmp #S_PLAY
+        bne ShX
+ShBtn   lda BBar                ; (not while it counts you in)
+        bmi ShTwo
+        bit RD+BtnOld
+        bpl ShTwo
+        lda Timer
+        and #15
+        bne ShTwo
+        lda RD+Alive
+        lsr
+        bcc ShTwo
+        lda #SH_LEN
+        ldx #0
+        jsr ShPay
+ShTwo   lda RD+Two
+        beq ShUp
+        bit RD+BtnOld
+        bvc ShUp
+        lda RD+Comp
+        and #2
+        beq ShTwo2
+        lda RD+Comp
+        eor #2
+        ora #SAYWHO*2/3         ; and say so
+        sta WR+Comp
+        rts
+ShTwo2  lda BBar
+        bmi ShUp
+        lda RD+Alive
+        and #2
+        beq ShUp
+        lda Timer
+        cmp #$10
+        bcs ShUp
+        ldx #0                  ; whose energy?
+        lda RD+Two
+        bpl *+3
+        inx
+        lda #SH_LEN*16
+        jsr ShPay
+ShUp    rts
+ShPay   tay
+        lda Meter,x
+        sec
+        sbc #SH_COST
+        beq ShUp
+        bcc ShUp
+        sta Meter,x
+        tya
+        ora Timer
+        sta Timer
+        rts
+        endif
 ; send the arc ball from row X to its next row
 XArc
         lda #M_BOUNCE
@@ -6336,7 +6418,10 @@ XHitEnd lda #0                  ; held for as long as the block is
         and #2
         beq XHitP1
         inx
-XHitP1  lda Meter,x
+XHitP1  lda PadH,x
+        cmp #SHIELD
+        beq XHitR
+        lda Meter,x
         clc
         adc #2
         cmp #ENERGY
@@ -6552,6 +6637,11 @@ ScnDiaX lda RD+ColL
         lda RowYX,y
         clc
         adc #BLOCK_H/2
+        tay                     ; (a human's shield keeps something there)
+        lda RD+Comp
+        lsr
+        bcc *+6
+        tya
         sta WR+Rob1
         lda RowYX,x
         clc
@@ -6599,11 +6689,22 @@ ScnTwo  lda RowYX,y
         sta Temp4
         stx Temp2
 ScnSet  lda Temp2
+        tay                     ; (a human's shield keeps something there)
+        lda RD+Comp
+        lsr
+        bcc *+6
+        tya
         sta WR+Rob1
         lda Temp4
         jmp ScnErr
 ScnBoth lda Temp2
+        tay                     ; (a human's shield keeps something there)
+        lda RD+Comp
+        lsr
+        bcc *+6
+        tya
         sta WR+Rob1
+        lda Temp2
 ; The second one lets its mind wander now and then.
 ScnErr  sta Temp
         lda RD+RobE
@@ -7065,11 +7166,29 @@ ClearX
         sta WR+Pend2
         sta WR+VKind
         sta WR+DiagS
-        ldx #ROWS-1
-ClrLpX  lda RowColX,x
-        sta WR+ColR,x
-        dex
-        bpl ClrLpX
+        lda #$86
+        sta WR+ColR+0
+        lda #$98
+        sta WR+ColR+1
+        lda #$A8
+        sta WR+ColR+2
+        lda #$B8
+        sta WR+ColR+3
+        lda #$C8
+        sta WR+ColR+4
+        lda #$D8
+        sta WR+ColR+5
+        lda #$1A
+        sta WR+ColR+6
+        lda #$2A
+        sta WR+ColR+7
+        lda #$3A
+        sta WR+ColR+8
+        lda #$4A
+        sta WR+ColR+9
+        lda #$5A
+        sta WR+ColR+10
+        ; (ROW_COLOURS; no loop: the first frame of a song is full)
         lda #0
 .row    set 0
         repeat ROWS
@@ -7077,7 +7196,6 @@ ClrLpX  lda RowColX,x
 .row    set .row+1
         repend
         rts
-RowColX ROW_COLOURS
 ; The arc, for each tempo: movement along the tables, and height of one row
         ARC_SPEED 0
 ArcRise
@@ -7119,6 +7237,7 @@ StColY  and RD+Two              ; (at least bit 6)
         sta WR+MisAt
         sta Streak
         sta Streak+1
+        sta Timer               ; no shield
         sta WR+WaveN
         lda #ENERGY             ; every level starts with full energy
         sta Meter
@@ -7505,8 +7624,51 @@ LoudV   .byte 43,35,31,31,35,39,43,51
 ; Two players: missile 0 (8 pixels) and the ball (4) are the paddles.
 ; One player: the ball is the paddle, and missile 0 a third white block or a
 ; short note.
-Field2  sta WSYNC               ; line 1 of the top wall
-        lda RD+Two
+        mac PADDLE              ; pointers {1}Top and {1}End for a paddle: top {2},
+        lda {2}                 ; height {3}. Its shield: see SPARKS {4}. Up to 73
+        sta Temp                ; cycles for the first of two players
+        lda #<MaskOn
+        sec
+        sbc Temp
+        sta {1}Top
+        lda #>MaskOn
+        sbc #0
+        sta {1}Top+1
+        lda {3}
+        cmp #SHIELD
+        bne Real{4}
+        jmp Shld{4}
+Real{4} eor #$FF                ; the end is as far down as it is high. Carry is clear
+        adc #FIELD_H
+        adc {1}Top              ; and now it is set
+        sta {1}End
+        lda {1}Top+1
+        adc #0
+        sta {1}End+1
+Done{4}
+        endm
+; A shield: the paddle in one frame, and in the next sparks from top to bottom,
+; each time in other places. {2} = the paddle's real height
+        mac SPARKS
+Shld{3} lda Frame
+        lsr
+        bcc .paddle
+        asl
+        asl
+        asl
+        ora #<Sparks            ; (= $80)
+        sta {1}Top
+        sta {1}End
+        lda #>Sparks
+        sta {1}Top+1
+        sta {1}End+1
+        jmp Done{3}
+.paddle lda RD+{2}
+        jmp Real{3}
+        endm
+
+Field2  lda RD+Two
+        sta WSYNC               ; line 1 of the top wall
         bne FldTwo
         lda RD+M0Y
         MASK_PTR K1Top,MaskOn
@@ -7515,28 +7677,13 @@ Field2  sta WSYNC               ; line 1 of the top wall
         adc #BLOCK_H
         MASK_PTR K1End,MaskOff
         sta WSYNC
-        lda PadTop
-        MASK_PTR K2Top,MaskOn
-        lda PadTop
-        clc
-        adc PadH
-        MASK_PTR K2End,MaskOff
+        PADDLE K2,PadTop,PadH,A
         jmp FldPads
-FldTwo  lda PadTop
-        MASK_PTR K1Top,MaskOn
-        lda PadTop
-        clc
-        adc PadH
-        MASK_PTR K1End,MaskOff
+FldTwo  PADDLE K1,PadTop,PadH,B
         sta WSYNC
-        lda RD+PadTop2
-        MASK_PTR K2Top,MaskOn
-        lda RD+PadTop2
-        clc
-        adc PadH2
-        MASK_PTR K2End,MaskOff
-FldPads ldx #%00100100          ; the ball 4 pixels wide, in front of the rest
-        sta WSYNC
+        PADDLE K2,RD+PadTop2,PadH2,C
+FldPads sta WSYNC
+        ldx #%00100100          ; the ball 4 pixels wide, in front of the rest
         lda RD+BtnOld           ; which port
         and #1
         asl
@@ -7777,14 +7924,32 @@ MP_UP8    ds 11,%00110000
 
 ; Shapes, 11 lines each. 0 to 8: that many columns, from the left. They sit
 ; so that a row's pointer, 5 to 165 bytes further down, is in the same page.
-        align 256
-        ds 165
+        if * > $FD80
+        echo "WARNING: no room for the sparks"
+        endif
+        ds $FD80-*
+; The shield's sparks: 176 lines, from 16 places
+Sparks
+        .byte 2,2,0,0,2,2,2,0,2,2,0,2,2,2,0,0,0,0,0,2,2,2,2,0,2,2,0,0,0,0,0,2
+        .byte 2,0,0,0,0,0,2,2,0,2,2,0,0,0,0,0,2,0,0,2,0,2,2,2,0,0,2,2,2,0,2,2
+        .byte 2,0,0,0,2,2,2,2,0,0,2,2,0,0,0,0,0,2,0,0,2,2,2,0,0,2,2,2,2,0,0,2
+        .byte 2,2,2,0,2,0,0,0,0,0,2,2,0,0,0,2,2,2,2,0,0,2,2,2,2,0,0,0,0,0,2,2
+        .byte 2,0,0,2,2,0,0,2,2,0,0,2,2,0,0,0,2,2,2,0,2,2,0,0,2,2,0,2,0,0,2,2
+        .byte 2,0,0,0,2,0,0,2,0,2,2,2,0,2,2,2,2,0,0,0,2,2,2,2,0,0,0,0,0,2,2,2
+        .byte 0,0,0,0,0,2,2,0,0,0,0,0,2,2,2,2,0,0,0,2,2,0,2,2,2,2,0,0,2,2,0,0
+        .byte 0,2,2,0,0,0,0,0,2,2,0,2,2,2,2,0,2,2,2,2,0,0,2,2,0,0,0,2,2,0,0,0
+        .byte 0,0,2,2,0,0,0,2,2,0,0,0,2,2,0,2,2,0,0,2,2,0,0,2,2,0,2,0,2,2,2,2
+        .byte 0,2,2,0,2
+        ds $FEA5-*
 ShapeTb
 .M      set 0
         repeat 9
         ds 11,<($FF00>>.M)
 .M      set .M+1
         repend
+        SPARKS K2,Rob1,A
+        SPARKS K1,Rob1,B
+        SPARKS K2,Rob2,C
         echo "Bank 5 left:", STUBS-*
         BANK_ENDS $6000
         org $7000
@@ -7822,7 +7987,12 @@ Extra6  dey
 
 ; The paddle's height: less on later levels, 4 more for each step of the
 ; multiplier, and enough for all three notes while chords are about.
-PadMove ldy Phase               ; two players, each on their own: no time in
+PadMove
+        if RATE = 0
+        jmp ShDown
+PadMov1
+        endif
+        ldy Phase               ; two players, each on their own: no time in
         dey                     ; the frames with the hits and the composer
         dey
         bpl ReadPd1
@@ -7918,7 +8088,11 @@ PadIn1  txa
         lda #HIDDEN
         sta WR+PadTop2
 PadOne
+        if RATE = 0
+        jmp ShUp6
+        else
         rts
+        endif
 
 ; A = the line the middle of a paddle points at, Temp = half its height,
 ; Temp3 = its top now, Temp4 = the lowest place for that. Gives the new top.
@@ -9205,6 +9379,73 @@ GrvLoud sta Temp2
         lda #5*4+3
         sta Temp4
         rts
+        if RATE = 0
+; Before the paddles move: with a shield, go on with the real height
+ShDown  lda PadH
+        cmp #SHIELD
+        bne *+7
+        lda RD+Rob1
+        sta PadH
+        lda PadH2
+        cmp #SHIELD
+        bne *+7
+        lda RD+Rob2
+        sta PadH2
+        jmp PadMov1
+; and after that: is a shield up? (XShld, bank 4)
+ShUp6   lda Playing
+        cmp #S_PLAY
+        bne ShNone
+        lda RD+Two              ; SELECT: a computer plays for the second player, or
+        beq ShSelN              ; no longer
+        lda SWCHB
+        and #2
+        bne ShSelN
+        lda RD+Comp             ; (held down: not before the words are gone; nor in
+        and #LISTEN|SAYWHO|$80  ; the demo or when you only listen)
+        bne ShSelN
+        lda RD+Comp
+        eor #2
+        ora #SAYWHO*2/3         ; and say so
+        sta WR+Comp
+        lda Timer
+        and #15
+        sta Timer
+ShSelN  ldy Timer
+        beq ShNone
+        lda Phase               ; one step less
+        bne ShUp1
+        tya
+        and #15
+        beq *+3
+        dey
+        tya
+        cmp #$10
+        bcc *+4
+        sbc #$10
+        sta Timer
+ShUp1   lda Timer
+        and #15
+        beq ShUp2
+        lda PadH
+        sta WR+Rob1
+        lda #SHIELD
+        sta PadH
+        lda PadTop              ; (Touch would miss one distance: none of the rows
+        ora #1                  ; is that far from an odd line)
+        sta PadTop
+ShUp2   lda Timer
+        cmp #$10
+        bcc ShNone
+        lda PadH2
+        sta WR+Rob2
+        lda #SHIELD
+        sta PadH2
+        lda RD+PadTop2
+        ora #1
+        sta WR+PadTop2
+ShNone  rts
+        endif
         echo "Bank 6 left:", STUBS-*
         BANK_ENDS $7000
         org $8000

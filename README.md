@@ -20,7 +20,9 @@ are never more than two players. In Stella, open `game.bin`; it detects the padd
 |---|---|---|
 | Start, one player | first paddle's button | click or Space |
 | Start, two players | second paddle's button | 4 key |
-| During a two-player game: computer or human as player 2 | second paddle's button | 4 key |
+| During a song: force shield | your paddle's button | click or Space; player 2: 4 key |
+| During a two-player game: take over from the computer | second paddle's button | 4 key |
+| Give player 2 back to the computer | SELECT | F1 |
 | Level to start at, 1 to 20 (on the title) | SELECT | F1 |
 | Back to the title | RESET | F2 |
 | Two players, a score each (versus) | TV TYPE on COLOR | F3 |
@@ -48,12 +50,18 @@ controls and then Stella's keys, each for about 8 seconds. What is set now is ye
 with three songs four levels apart: 1, 5 and 9, then 2, 6 and 10, and so on up to 12 (or from the level set with SELECT);
 a paddle button (click) leaves it. SELECT also works in the first seconds of the demo ROMs.
 
+**Force shield:** press your paddle's button during a song. For about a beat a sparkling line runs from top to bottom, and every
+block that arrives bounces off and plays its note, in both colors. It costs a quarter of a full energy bar, and what it catches gives no
+points and no energy. With too little energy, or while the beat counts you in, nothing happens. In a team game both players' shields use the shared energy.
+
+![Force shield](screenshots/force-shield.png)
+
 | | |
 |---|---|
 | ![Help page for the console](screenshots/help-console.png) | ![Help page for Stella](screenshots/help-stella.png) |
 
 **Two players:** the computer plays the second paddle at first; it is blue then. Press the second
-paddle's button (4 key) once more during the song and it turns yellow and is yours. Another press gives it back to the computer.
+paddle's button (4 key) once more during the song and it turns yellow and is yours. SELECT (F1) gives it back to the computer.
 At the start of a two-player game and after each press the screen says CPU or HUMAN for a moment,
 at the top (team) or in place of player 2's score (versus). At the start the top line also says VERSUS or TEAM.
 
@@ -265,6 +273,10 @@ rhythm and the kind of blocks of the first one, but every step up becomes a step
 in the chord, so the mirror is not exact, least of all on four rows. Bit 4 of `WaveN` allows it (`XStart`; `ora #$10` to `ora #0`
 switches it off), bit 6 is set while it plays. `XStart` also decides about the accents in threes now (bit 3).
 Songs to try: 022074, 030084.
+
+**Force shield** (`XShld` in bank 4 for the button, `ShUp6` and `ShDown` in bank 6, `PADDLE` and `SPARKS` in bank 5, `ScCol` in bank 2):
+`SH_COST` is the energy it takes (of 16), `SH_LEN` how many steps it lasts (4 steps are a beat). While it is up, `PadH` is `SHIELD`, so
+high that `Touch` always says yes, and `Rob1` or `Rob2` keeps the real height. The paddle is drawn in one frame and the sparks in the next.
 
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
 until the block has passed the paddle. Its row counts only in the first two frames; after that nothing but a touch that shows. With two players both have the reach of the thick paddle.
