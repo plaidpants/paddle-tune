@@ -60,7 +60,7 @@ WALL_H    = 4
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 47          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 48          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -190,7 +190,10 @@ DiagS     = P0X+5       ; a set of diagonal blocks: how many follow the first
                         ; one; bits 4 to 6: block 1 to 3 was hit
 ColL      = P0X+6       ; not 0: two colours, one for each player
 Drum0     = P0X+8       ; voice 0: place in the drum tables, 0 = no drum
-DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum
+DrumL     = P0X+9       ; $40: drum level, each block you hit plays a drum;
+                        ; bits 0 and 1: what is special (Drm, bank 7) and
+                        ; which set of drums (KitTab); bit 7: the backing plays
+                        ; Drm's drums, and louder
 LateR     = P0X+7       ; a long note was caught late: row, bit 6 = by player 2
 ScOfs     = ROWS*7      ; this song's scale: offset in ScaleF, ChordTab, BassF
 SongSd    = ScOfs+1     ; 2 bytes: four digits that the song comes from, see XSeed
@@ -397,6 +400,20 @@ ArcLo{1}
         endm
         mac ARC_TO              ; row an arc ball returns to
         .byte 2,4,5,1,1,3,3,5,5,7,7
+        endm
+        mac KIT_TWO
+        .byte cZapK-DrCV,cZapT-DrCV,cTick-DrCV,cZapK-DrCV,cBuzz-DrCV,cZapK-DrCV
+        .byte cBuzz-DrCV,cTick-DrCV,cOpen-DrCV,cClap-DrCV,cCrash-DrCV
+        endm
+        mac KIT_TABLE
+; The drums of each row, from the bottom: low and high tom, a hat, kick, snare,
+; the same two again, hat, open hat, bell, crash. For the four sets
+        .byte cTomL-DrCV,cTomH-DrCV,cHit-DrCV,cKick-DrCV,cSnare-DrCV,cKick-DrCV
+        .byte cSnare-DrCV,cHit-DrCV,cOpen-DrCV,cBell-DrCV,cCrash-DrCV
+        .byte cCongaL-DrCV,cCongaH-DrCV,cRim-DrCV,cCongaL-DrCV,cSlap-DrCV,cCongaL-DrCV
+        .byte cSlap-DrCV,cBell-DrCV,cRim-DrCV,cBell-DrCV,cCrash-DrCV
+        KIT_TWO
+        .byte cTomL-DrCV,cTomM-DrCV,cTomH-DrCV,cCongaH-DrCV,cBell-DrCV,cKick-DrCV ; (all it needs)
         endm
         mac CHORD_SUB
 ; chord number for progression A, bar X, in Y. Bits 0, 1 and 3 are the
@@ -2300,26 +2317,11 @@ ToCard  bit RD+Comp             ; only listening: back to its code
         jmp InShow
         endif
         jsr ClearRows
-        inc SongNo
-        lda RD+Comp
-        ora #SOMEDONE
-        sta WR+Comp
-        lda #S_CARD
-        sta Playing
-        lda #CODETIME+90
-        sta Timer
-        rts
-
+        ldy #18
+        jmp CallX
 EndSong jsr ClearRows           ; the last note has rung out
-        sta Note
-        sta Sub
-        sta SubH
-        sta Pend
-        lda #S_TALLY
-        sta Playing
-        lda #45
-        sta Timer
-        rts
+        ldy #19
+        jmp CallX
 
 ; add A (decimal) to the score
 AddScore
@@ -2578,41 +2580,10 @@ PlayN1  lda #NONE
 PlayMel jsr SetNote
         ldy #6                  ; bank 4 does the rest: loudness and slides
         jmp CallX
-PlayCol lda RD+ColR,x
-        sta HitCol
-        lda #6
-        sta FlashH
-        rts
-PlayTwo ldy RD+Style            ; on the beat it is a kick or a snare, else the
-        lda BarTab1,y           ; drum of its row. On voice 1, so that the
-        cmp #13                 ; melody goes on
-        ldy BStep
-        tya
-        bcs *+5
-        lda ThreeTo,y
-        and #7
-        beq PlayTwK
-        ldy #cSnare-DrCV
-        cmp #4
-        beq PlayTwS
-        ldy DrumAt,x
-        bne PlayTwS
-PlayTwK ldy #cKick-DrCV
-PlayTwS sty Drum1
-        jmp PlayCol
-PlayDrm ldy DrumAt,x            ; every row has its drum
-        lda BBar
-        cmp #9
+PlayTwo ldy #17                 ; (both in bank 4)
         bne PlayDr1
-        lda BStep
-        cmp #4
-        bcs PlayDr1
-        ldy #cCrash-DrCV        ; the last note of the song
-PlayDr1 tya
-        sta WR+Drum0
-        lda #0
-        sta Vol0
-        beq PlayCol
+PlayDrm ldy #16
+PlayDr1 jmp CallX
 SetNote txa                     ; pitch of row X in this level's scale
         clc
         adc RD+ScOfs
@@ -3283,6 +3254,7 @@ SndBack ldx Drum1
         beq SndEnd1
         bit RD+DrumL
         bvc SndFull
+        bmi SndFull
         and #$0F                ; the drum level: much softer than what you hit
         lsr
         lsr
@@ -3439,6 +3411,13 @@ cTomM   .byte $8C,$CE,$CE,$CC,$CB,$C9,$C7,$C5,$C4,$C2,$C1,0
 cTomL   .byte $8C,$6E,$6E,$6D,$6B,$69,$67,$66,$64,$63,$61,0
 cBell   .byte $4C,$4C,$4A,$4A,$48,$48,$46,$46,$44,$44,$43,$43,$42,$42,$41,$41,0
 cCrash  .byte $8D,$8C,$8B,$8A,$89,$88,$88,$87,$87,$86,$86,$85,$85,$84,$84,$84,$83,$83,$83,$82,$82,$82,$81,$81,$81,0
+cCongaL .byte $89,$CD,$CD,$CB,$C9,$C7,$C4,$C2,0
+cCongaH .byte $89,$CD,$CC,$C9,$C6,$C3,0
+cSlap   .byte $8E,$CC,$88,$84,0
+cZapK   .byte $CF,$CF,$CF,$CE,$CC,$C9,$C5,0
+cZapT   .byte $4D,$4D,$4C,$4B,$49,$46,$43,0
+cBuzz   .byte $8E,$7C,$8C,$7A,$87,$74,0
+cTick   .byte $F9,$F4,0
 DrF     .byte 0
         .byte 5,3,6,10,0
         .byte 5,20,6,7,8,0
@@ -3454,9 +3433,13 @@ DrF     .byte 0
         .byte 9,5,5,6,6,7,7,8,8,9,9,0
         .byte 27,18,27,18,27,18,27,18,27,18,27,18,27,18,27,18,0
         .byte 1,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,0
-; the drum of each row, from the bottom
-DrumAt  .byte cKick-DrCV,cTomL-DrCV,cTomM-DrCV,cTomH-DrCV,cSnare-DrCV,cClap-DrCV
-        .byte cRim-DrCV,cBell-DrCV,cHit-DrCV,cOpen-DrCV,cCrash-DrCV
+        .byte 6,22,22,22,23,23,23,24,0
+        .byte 4,15,15,15,16,16,0
+        .byte 2,11,5,6,0
+        .byte 2,6,10,14,18,22,26,0
+        .byte 6,9,12,15,18,21,24,0
+        .byte 3,6,4,7,5,8,0
+        .byte 2,2,0
 
 RowY    ROW_LINES
 
@@ -4874,6 +4857,8 @@ ExtraO2 lda RD+WaveC
         bpl ExtraCo
 ; Each on their own: now and then a block that is due together with the
 ; note that was launched just now, so that both players are needed.
+        lda RD+DrumL
+        bne ExtraY
         lda RD+Alive
         cmp #3
         bne ExtraY
@@ -4903,7 +4888,9 @@ ExtraV  jsr RandAny
         bne ExtraY
         beq ExtraAd
 ExtraY  rts
-ExtraCo lda CStep               ; one step ahead already
+ExtraCo lda RD+DrumL            ; (the beat is enough)
+        bne ExtraY
+        lda CStep               ; one step ahead already
         cpx #4                  ; from level 5 twice as often
         bcs ExtraM
         and #7
@@ -6065,31 +6052,7 @@ FarNo   iny
         bcc Far
         bcs NoRoom
 
-; On the drum level the place in the bar decides, not the chord: which drums
-; suit the beat, the back beat, and what is between them
-Chord3  bit RD+DrumL
-        bvc Chord3a
-        ldy RD+Style
-        lda BarTab,y
-        cmp #13
-        lda CStep
-        bcc Chord3b
-        and #7
-        tay
-        lda DrumGrp,y
-        tay
-        rts
-Chord3b cmp #6                  ; 12 or 16 steps
-        bcc Chord3c
-        sbc #6
-        bcs Chord3b
-Chord3c tay
-        lda DrumG3,y
-        tay
-        rts
-DrumGrp .byte 0,3,2,3,1,3,2,3
-DrumG3  .byte 0,3,2,1,3,2       ; three steps to a beat
-Chord3a CHORD_SUB 3
+Chord3  CHORD_SUB 3
 
 ; --- pick the wave for part Shp of the song: from the level's list, or by the
 ;     song's code. WaveN = 0: the first verse. A = the wave * 8 ----------
@@ -6147,8 +6110,7 @@ WaveLst asl
         lda WaveTab,x
 WaveSet bit RD+DrumL            ; drums: no long notes, no chords
         bvc WaveSe1
-        tax
-        lda WaveDrm,x
+        lda #W_ONES             ; (bank 7 makes the blocks, see Drm)
 WaveSe1 ldx RD+ColL
         beq WaveSe2
         tax                     ; two colours: only single blocks
@@ -6351,9 +6313,6 @@ WaveTab .byte W_CALM,W_ONES,W_LONG,0
 WaveCol .byte W_ONES,W_ONES,W_RUNS,W_RUNS,W_FAST,W_MARCH,W_FAST,W_DIVE
         .byte W_MARCH,W_FORM,W_FORM,W_DIVE,W_RUNS,W_FORM
 ; and in a drum level
-WaveDrm .byte W_ONES,W_ONES,W_RUNS,W_RUNS,W_DIAG,W_ARC,W_FAST,W_DIVE
-        .byte W_MARCH,W_FORM,W_FORM,W_SPLIT,W_SPLIT,W_MIX2
-
 ; Closing melodies: four beats and the last note, all rows of the scale
 OutRow  .byte 9,8,7,6,5,0,0,0           ; A G E D C, down
         .byte 4,6,7,6,5,0,0,0           ; A D E D C
@@ -6373,6 +6332,10 @@ Extras  cpy #14                 ; (first: two scores have little time)
         if RATE = 0
         bcc *+5
         jmp XShld
+        else
+        bcc *+7
+        cpy #16
+        jmp XDrums
         endif
         dey
         bpl *+5
@@ -6487,7 +6450,10 @@ XTouNo  clc
 ; When the second player is a computer, the second button takes over (and SELECT
 ; gives it back: ShUp6, bank 6)
 ShX     rts
-XShld   lda Playing
+XShld   cpy #16
+        bcc *+5
+        jmp XDrums
+        lda Playing
         cmp #S_PLAY
         bne ShX
 ShBtn   lda BBar                ; (not while it counts you in)
@@ -7590,7 +7556,15 @@ StDrum  sbc #5
         bne StDrumN
         lda #SCALES*ROWS
         sta WR+ScOfs
-        ldx #$40
+        ldx #-1                 ; level 5, 10, 15 ...: 0, 1, 2 ...
+        lda SongNo
+StDrumQ inx
+        sbc #5                  ; (carry: see the loop)
+        bcs StDrumQ
+        txa
+        and #3
+        ora #$40
+        tax
 StDrumN txa
         sta WR+DrumL
 ; Accents in threes: in the choruses of songs with a pop, disco or house groove
@@ -7964,6 +7938,81 @@ LoudV   .byte 47,43,43,43,43,43,47,51
         .byte 55,55,55,55,55,55,51,47
 
 
+; Y = 16: the block in row X plays its drum, 17: it is player 2's in a level with
+; two colours, 18, 19: a song is over (ToCard, EndSong)
+XDrums  beq XDrm
+        cpy #18
+        beq XCard
+        bcs XEnd
+        ldy RD+Style            ; on the beat it is a kick or a snare, else the
+        lda BarTab4,y           ; drum of its row. On voice 1, so that the
+        cmp #13                 ; melody goes on
+        lda BStep
+        bcs XTwo1               ; (3 steps to a beat: 0 and 6, 3 and 9)
+        cmp #6
+        bcc *+4
+        sbc #6
+        tay
+        beq XTwoK
+        cmp #3
+        beq XTwoS
+        bne XTwoR
+XTwo1   and #7
+        beq XTwoK
+        cmp #4
+        beq XTwoS
+XTwoR   lda KitTab,x
+        bne XTwoD               ; always
+XTwoS   lda #cSnare-DrCV
+        bne XTwoD
+XTwoK   lda #cKick-DrCV
+XTwoD   sta Drum1
+        jmp LenCol
+XDrm    lda BBar
+        cmp #9
+        bne XDrm1
+        lda BStep
+        cmp #4
+        lda #cCrash-DrCV        ; the last note of the song
+        bcc XDrm2
+XDrm1   txa                     ; each set has its own drum for a row
+        sta Temp
+        lda RD+DrumL
+        eor #$43                ; (three against four: only in the verse)
+        beq XDrm3
+        eor #3
+        and #3
+        tay
+        lda KitOfs4,y
+XDrm3
+        clc
+        adc Temp
+        tay
+        lda KitTab,y
+XDrm2   sta WR+Drum0
+        lda #0
+        sta Vol0
+        jmp LenCol
+XCard   inc SongNo
+        lda RD+Comp
+        ora #SOMEDONE
+        sta WR+Comp
+        lda #S_CARD
+        ldy #CODETIME+90
+        bne XEnd1               ; always
+XEnd    lda #0
+        sta Note
+        sta Sub
+        sta SubH
+        sta Pend
+        lda #S_TALLY
+        ldy #45
+XEnd1   sta Playing
+        sty Timer
+        rts
+BarTab4 .byte 16,16,16,12,16,16,12,16,12,16
+KitOfs4 .byte 0,11,22,33
+KitTab  KIT_TABLE
         echo "Bank 4 left:", STUBS-*
         BANK_ENDS $5000
         org $6000
@@ -8574,7 +8623,10 @@ GrvEchX
 GrvBass ldx #0
         stx Temp2
         lda RD+DrumL
-        bne GrvX
+        beq *+7
+        bpl GrvX
+        stx Temp
+        rts
         if RATE = 0
         bit RD+WaveN            ; a song that opens with just the beat: no bass
         bpl GrvOpnN             ; in the first two bars, and a crash when it
@@ -10001,6 +10053,76 @@ HCol    .byte $CA,$0E,$0E,$0E,$0E,$9C,$1E,$1E,$9C,$1E,$1E,$9C,$1E,$1E
 ; A  P2 NORMAL   F8   UP = UP
 ; B P2 REVERSE   F7 UP = DOWN
 ; five rows for each of the lines above, two letters in a byte
+; ----------------------------------------------------------------------
+; The drum levels: a beat to play. (In the gaps that the tables leave.) Once a
+; step this launches a block, LEAD steps ahead, in place of the composer in bank
+; 3, which only counts then (Wait = 0). All rows are used at most once in 12
+; steps, so kick, snare and hat have two each, next to each other.
+; Bits 0 and 1 of DrumL say what the verses (the first four bars) are like:
+; 0: it builds up, 1: just the beat, 2: call and answer, 3: three against four
+; ----------------------------------------------------------------------
+Drm     lda Playing
+        cmp #S_PLAY
+        bne DrmX
+        lda Phase
+        bne DrmBack
+        lda Sects
+        bmi DrmBack
+        ldx CStep               ; the song closes after this? Then bank 3 does it
+        bne DrmGo
+        ldy CBar
+        bne DrmGo
+        tay
+        beq DrmBack
+DrmGo   lda #0
+        sta Wait
+        txa
+        ldx CBar
+        jsr DrmBar
+        jsr DrmPut
+; the backing: in some bars it plays from here, see DrumL
+DrmBack lda RD+Two              ; two scores: it is a frame later
+        asl
+        lda #0
+        rol
+        cmp Phase
+        bne DrmX
+        lda RD+DrumL
+        and #$7F
+        sta WR+DrumL
+        ldx BBar
+        cpx #4
+        bcs DrmX
+        and #3
+        cmp #2
+        bcc DrmX
+        beq DrmCall
+        jmp DrmFour
+DrmX    rts
+DrmCall txa                     ; the first and third bar: the call
+        lsr
+        bcs DrmX
+        lda BStep
+        jsr DrmPat
+        cmp #11
+        bcs DrmSet              ; (a rest)
+        jmp DrmDrum
+DrmSet  lda RD+DrumL
+        ora #$80
+        sta WR+DrumL
+        rts
+; each half of a bar comes from one of four patterns
+DrmPHlf ldy Temp
+        cpy #8
+        bcc *+4
+        lsr
+        lsr
+        and #3
+        ldy SongNo              ; harder ones from level 20 on
+        cpy #19
+        bcc *+4
+        ora #4
+        jmp DrmPGet
         align 256
 HelpC0
         .byte $EE,$8A,$8A,$8A,$EE
@@ -10082,6 +10204,22 @@ ObTwo   jsr ObWhite
         lsr
         bcc ObFlyX
 ObTwoE  jmp ObEcho
+DrmPGet asl                     ; pattern A, step Temp
+        asl
+        asl
+        sta Temp2
+        lda Temp
+        lsr
+        ora Temp2
+        tay
+        lda DrmPats,y
+        bcs DrmPLo
+        lsr
+        lsr
+        lsr
+        lsr
+DrmPLo  and #15
+        rts
         align 256
 HelpC1
         .byte $CE,$A8,$AE,$A2,$AE
@@ -10112,6 +10250,35 @@ HelpC1
         .byte $04,$0A,$0E,$0A,$0A
         .byte $00,$00,$00,$00,$00
         .byte $0A,$0A,$0A,$0A,$0E
+; the drum of row A for the backing
+DrmDrum tay
+        lda KitTab7,y
+DrmDru1 sta Drum1
+DrmFou3 jmp DrmSet
+; three against four: a kick on every fourth step
+DrmFour cpx #3
+        beq DrmX2
+        lda BStep
+        and #3
+        bne DrmFou3
+        lda #cKick2-DrCV
+        jmp DrmDru1
+DrmX2   rts
+KitTab7 KIT_TWO
+ThrRow  .byte 4,2,0,1,3
+DrmAlt  .byte 1,0,7,5,6,3,4,2,9,8,9
+; launch it
+DrmPut  tax
+        ldy #1
+        cpx #11
+        bcc DrmPut1
+        cpx #15
+        beq DrmPutX
+        ldy RunLen-11,x
+        lda RunRow-11,x
+        tax
+DrmPut1 jmp DrmPut2
+DrmPutX rts
         align 256
 HelpC2
         .byte $E8,$A8,$A8,$A8,$EE
@@ -10142,6 +10309,69 @@ HelpC2
         .byte $CC,$AA,$CC,$AA,$AA
         .byte $0A,$0A,$0A,$0A,$0E
         .byte $E0,$A0,$E0,$80,$80
+; What does bar X have on step A? Gives a row, 11 to 14 for two or four in a
+; row (RunRow), 15 for nothing
+DrmBar  ldy #3
+        sta Temp
+        lda RD+DrumL
+        and #3
+        cpx #4
+        bcs DrmBeat
+        cmp #3
+        beq DrmThre
+        cmp #2
+        bne DrmBeat
+        txa                     ; call and answer: nothing to hit in the call
+        lsr
+        bcs DrmBeat
+DrmNone lda #15
+        rts
+DrmThre cpx #3                  ; three against four, for three bars: a block
+        beq DrmBeat             ; every third step
+        txa
+        asl
+        asl
+        asl
+        asl
+        adc Temp                ; (carry is clear)
+        ldy #-1
+        sec
+DrmThr2 iny
+        sbc #3
+        bcs DrmThr2
+        cmp #-3
+        bne DrmNone
+        tya                     ; five rows take turns: 4, 2, 0, 1, 3
+        sec
+DrmThr3 sbc #5
+        bcs DrmThr3
+        tay
+        lda ThrRow-251,y
+        rts
+DrmBeat lda Temp
+        jmp DrmPat
+DrmPut6 lda Temp2
+        sta Kind,x
+        lda #LEAD
+        sta Dist,x
+        lda RD+ColL             ; two colours: one has the kicks, the other the
+        beq DrmPutZ             ; snares
+        txa
+        ldy RD+Alive
+        cpy #3
+        beq *+3
+        tya                     ; only one of them is left: 1 or 2
+        lsr
+        ldy #COL_ONE
+        lda #0
+        bcs DrmPut5
+        ldy #COL_TWO
+        lda #OWN2
+DrmPut5 ora Kind,x
+        sta Kind,x
+        tya
+        sta WR+ColR,x
+DrmPutZ rts
         align 256
 HelpC3
         .byte $E0,$80,$C0,$80,$E0
@@ -10172,6 +10402,63 @@ HelpC3
         .byte $EA,$AA,$AE,$AE,$EA
         .byte $E0,$A0,$E0,$80,$80
         .byte $00,$E0,$00,$E0,$00
+; The beat: bars go A B A and a fill, or with call and answer A A B B. Bar X,
+; step A, as DrmBar
+DrmPat  sta Temp
+        cpx #4
+        bcs DrmPNo
+        lda RD+DrumL
+        and #3
+        beq DrmPBld
+        cmp #2
+        bne DrmPNo
+        txa                     ; call and answer
+        lsr
+        bpl DrmPAB              ; always
+DrmPBld cpx #3                  ; it has built up: a break
+        bne DrmPNo
+        lda #12
+        bne DrmPSet             ; always
+DrmPNo  txa
+        and #3
+        cmp #3
+        beq DrmPFil
+DrmPAB  lsr
+        lda SeedA
+        bcc DrmPA
+        lda SeedB               ; B is never the same as A
+        ora #5
+        eor SeedA
+DrmPA   jmp DrmPHlf
+DrmPFil lda SeedA+1
+        and #3
+        ora #8
+DrmPSet jmp DrmPGet
+; row X, Y in a row; or the other row with that drum
+DrmPut2 sty Temp2
+        lda RD+DrumL            ; it builds up: kicks, then snares too, then
+        and #3                  ; everything
+        bne DrmPut3
+        lda CBar
+        cmp #2
+        bcs DrmPut3
+        tay
+        txa
+        sbc #3-1                ; carry is clear
+        cmp #4
+        bcs DrmPut9
+        cpy #1
+        beq DrmPut3
+        lsr
+        bcs DrmPut9
+DrmPut3 lda Kind,x
+        beq DrmPut4
+        lda DrmAlt,x
+        tax
+        lda Kind,x
+        bne DrmPut9
+DrmPut4 jmp DrmPut6
+DrmPut9 rts
         align 256
 HelpC4
         .byte $00,$00,$00,$00,$00
@@ -10202,6 +10489,24 @@ HelpC4
         .byte $E0,$80,$E0,$20,$E0
         .byte $00,$E0,$00,$E0,$00
         .byte $CE,$AA,$AA,$AA,$CE
+; one digit for each step: a row, A: 4 4, B: 6 6, C: 1 1, D: 4 four times. The
+; first 4, 4 from level 20 on, 4 fills, a break
+DrmPats
+        .byte $3F,$FF,$4F,$FF,$5F,$FF,$6F,$FF ; 3...4...5...6...
+        .byte $3F,$FF,$4F,$2F,$5F,$FF,$6F,$7F ; 3...4.2.5...6.7.
+        .byte $3F,$FF,$4F,$FF,$5F,$7F,$6F,$FF ; 3...4...5.7.6...
+        .byte $5F,$F3,$FF,$4F,$FF,$7F,$6F,$FF ; 5..3..4...7.6...
+        .byte $3F,$2F,$4F,$FF,$5F,$7F,$6F,$8F ; 3.2.4...5.7.6.8.
+        .byte $5F,$F3,$FF,$4F,$F7,$FF,$6F,$8F ; 5..3..4..7..6.8.
+        .byte $3F,$FF,$BF,$F5,$FF,$7F,$CF,$FF ; 3...A..5..7.B...
+        .byte $3F,$F5,$4F,$FF,$7F,$6F,$FF,$8F ; 3..54...7.6...8.
+        .byte $5F,$FF,$6F,$FF,$BF,$DF,$0F,$FF ; 5...6...A.C.0...
+        .byte $5F,$FC,$FF,$4F,$3F,$2F,$1F,$FF ; 5..B..4.3.2.1...
+        .byte $3F,$4F,$5F,$6F,$7F,$8F,$9F,$FF ; 3.4.5.6.7.8.9...
+        .byte $3F,$FF,$6F,$FF,$EF,$FF,$DF,$FF ; 3...6...D...C...
+        .byte $3F,$FF,$FF,$FF,$FF,$FF,$DF,$0F ; 3...........C.0.
+RunLen  .byte 2,2,2,4
+RunRow  .byte 4,6,1,4
         align 256
 HelpC5
         .byte $00,$00,$00,$00,$00
@@ -10240,7 +10545,10 @@ HelpC5
 ; picks a picture for the lines between them. Without any it is a short note
 ; that bounces off. With one player missile 0 is there for a third block, or
 ; for the short note.
-XObj    lda #HIDDEN
+XObj    bit RD+DrumL            ; a drum level? (Drm: in the gaps between the tables)
+        bvc *+5
+        jsr Drm
+        lda #HIDDEN
         sta WR+M0Y
         lda EchoS               ; does one hop away? It is missile 0, and with two
         bmi ObWhite             ; players it is player 0, if that is free

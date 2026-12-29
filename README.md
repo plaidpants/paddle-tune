@@ -146,10 +146,20 @@ other drums in between. The backing beat is thin then.
 To try it at once: on the title press SELECT (F1) twice (level 3), then the second paddle's button (4 key).
 
 **All drums:** on every fifth song (level 5, 10, 15, 20) each block you hit plays a drum
-instead of a note. Every row has its own, from the bottom up: kick, low, middle and high
-tom, snare, clap, rim shot, cowbell, closed hat, open hat, crash. The blocks follow the
-beat: mostly kicks and toms on 1 and 3, snare and claps on 2 and 4, hats in between.
-The backing beat is much softer than your hits. There are no long notes, no chords and no bass, and the song ends on a crash.
+instead of a note, and the blocks are a real drum beat: kicks on the beat, snares in answer,
+hats in between. Kick and snare sit in rows next to each other, and each has two rows, so a
+beat needs only small moves. A part is four bars, A B A and a fill. The song code picks each
+half of a bar from four patterns (four busier ones from level 20 on). Each level has its own
+idea in the verse, the first four bars, and its own drums:
+
+- Level 5: it builds up from kicks alone, then snares, then everything, then a break.
+- Level 10: hand drums, with low and high congas and slaps.
+- Level 15: electronic drums. The backing plays a bar alone, then you play the same bar.
+- Level 20: three against four. A kick on every fourth step, and a block on every third.
+- Level 25 and on: the same four again.
+
+There are no long notes, no chords and no bass, and the song ends on a crash. In the source:
+`Drm` and `DrmPats` (bank 7, one digit for each step), `KIT_TABLE` (which drum a row plays).
 To try it at once: on the title press SELECT (F1) four times (level 5), then the button (click).
 
 **The computer partner** goes for the next note, and for the other one of a pair, but
