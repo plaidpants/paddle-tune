@@ -60,7 +60,7 @@ WALL_H    = 4
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 50          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 51          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -438,72 +438,148 @@ ArcLo{1}
         endm
 
 ; --- the same bytes sit in every bank, so switching is safe -----------
-STUBS   = $FF74
-CallObj = STUBS                 ; bank 0 calls bank 7: the white blocks
-CallPad = STUBS+10              ; bank 0 calls bank 6: the paddles
-CallM   = STUBS+20              ; bank 1 calls bank 6, Y = what
-CallDia = STUBS+30              ; bank 0 calls bank 4: the computer players
-CallX   = STUBS+40              ; bank 1 calls bank 4, Y = what
+; Switching banks: each of these sits at the same place in the two banks that use it
+PowerOn = $FFEE
+CallM   = $FFE4
+CallPad = $FFDA
+CallX   = $FFD0
+CallDia = $FFC6
+CallCmp = $FFBC
+CallDg1 = $FFB2
+GoGame  = $FFAC
+GoGamDn = $FFA6
+CallDig = $FF9C
+GoTitle = $FF96
+GoSplDn = $FF90
+GoHelp  = $FF8A
+GoField = $FF84
+GoFldEn = $FF7E
+CallObj = $FF74
+STUBS0  = $FF74
+STUBS1  = $FFA6
+STUBS2  = $FF8A
+STUBS3  = $FFBC
+STUBS4  = $FFC6
+STUBS5  = $FF7E
+STUBS6  = $FFDA
+STUBS7  = $FF74
 VS_OS   = 27                    ; two scores: time below and above the picture
 VS_VB   = 30
-CallDg1 = STUBS+50              ; bank 1 calls the score display in bank 2
-CallDig = STUBS+72                 ; bank 0 calls the final score in bank 2
-CallCmp = STUBS+82              ; bank 1 calls the composer in bank 3
-        mac BANK_ENDS
-        org {1}+$F74
-        rorg STUBS
+        mac BANK_ENDS          ; {1} = bank
+        if {1} == 0 || {1} == 7
+        org ({1}+1)*$1000+CallObj-$F000
+        rorg CallObj
         sta $FFFB
         jsr XObj
         sta $FFF4
         rts
-        sta $FFFA
-        jsr PadMove
+        endif
+        if {1} == 0 || {1} == 5
+        org ({1}+1)*$1000+GoFldEn-$F000
+        rorg GoFldEn
         sta $FFF4
-        rts
-        sta $FFFA
-        jsr Extra6
-        sta $FFF5
-        rts
-        sta $FFF8
-        jsr ExtraVB
-        sta $FFF4
-        rts
-        sta $FFF8
-        jsr Extras
-        sta $FFF5
-        rts
-        sta $FFF6
-        jsr Digits
-        sta $FFF5
-        rts
-        sta $FFF9               ; $FFB0: bank 0 calls the field kernel
-        jmp Field2
-        sta $FFF4               ; $FFB6: bank 5 returns
         jmp FieldEnd
+        endif
+        if {1} == 0 || {1} == 5
+        org ({1}+1)*$1000+GoField-$F000
+        rorg GoField
+        sta $FFF9
+        jmp Field2
+        endif
+        if {1} == 2 || {1} == 7
+        org ({1}+1)*$1000+GoHelp-$F000
+        rorg GoHelp
+        sta $FFFB
+        jmp Help
+        endif
+        if {1} == 0 || {1} == 2 || {1} == 7
+        org ({1}+1)*$1000+GoSplDn-$F000
+        rorg GoSplDn
+        sta $FFF4
+        jmp SplDone
+        endif
+        if {1} == 0 || {1} == 2
+        org ({1}+1)*$1000+GoTitle-$F000
+        rorg GoTitle
+        sta $FFF6
+        jmp Splash
+        endif
+        if {1} == 0 || {1} == 2
+        org ({1}+1)*$1000+CallDig-$F000
+        rorg CallDig
         sta $FFF6
         jsr Digits
         sta $FFF4
         rts
+        endif
+        if {1} == 0 || {1} == 1
+        org ({1}+1)*$1000+GoGamDn-$F000
+        rorg GoGamDn
+        sta $FFF4
+        jmp GameDone
+        endif
+        if {1} == 0 || {1} == 1
+        org ({1}+1)*$1000+GoGame-$F000
+        rorg GoGame
+        sta $FFF5
+        jmp Game
+        endif
+        if {1} == 1 || {1} == 2
+        org ({1}+1)*$1000+CallDg1-$F000
+        rorg CallDg1
+        sta $FFF6
+        jsr Digits
+        sta $FFF5
+        rts
+        endif
+        if {1} == 1 || {1} == 3
+        org ({1}+1)*$1000+CallCmp-$F000
+        rorg CallCmp
         sta $FFF7
         jsr Cmp3
         sta $FFF5
         rts
-        sta $FFF4               ; $FFD0, power-on: go to bank 0
+        endif
+        if {1} == 0 || {1} == 4
+        org ({1}+1)*$1000+CallDia-$F000
+        rorg CallDia
+        sta $FFF8
+        jsr ExtraVB
+        sta $FFF4
+        rts
+        endif
+        if {1} == 1 || {1} == 4
+        org ({1}+1)*$1000+CallX-$F000
+        rorg CallX
+        sta $FFF8
+        jsr Extras
+        sta $FFF5
+        rts
+        endif
+        if {1} == 0 || {1} == 6
+        org ({1}+1)*$1000+CallPad-$F000
+        rorg CallPad
+        sta $FFFA
+        jsr PadMove
+        sta $FFF4
+        rts
+        endif
+        if {1} == 1 || {1} == 6
+        org ({1}+1)*$1000+CallM-$F000
+        rorg CallM
+        sta $FFFA
+        jsr Extra6
+        sta $FFF5
+        rts
+        endif
+        org ({1}+1)*$1000+PowerOn-$F000
+        rorg PowerOn
+        sta $FFF4
         jmp Start
-        sta $FFF5               ; $FFD6: bank 0 calls the game
-        jmp Game
-        sta $FFF4               ; $FFDC: bank 1 returns
-        jmp GameDone
-        sta $FFF6               ; $FFE2: bank 0 calls the title
-        jmp Splash
-        sta $FFF4               ; $FFE8: bank 2 returns
-        jmp SplDone
-        sta $FFFB               ; $FFEE: bank 2 calls the help screen
-        jmp Help
-        org {1}+$FFC
+        org ({1}+1)*$1000+$FFC
         rorg $FFFC
-        .word $FFD0
-        .word $FFD0
+        .word PowerOn
+        .word PowerOn
         endm
 
 ; ======================================================================
@@ -722,7 +798,7 @@ WaitVBx
         beq SplGo2
         cmp #S_FINAL
         bne TopWal0
-SplGo2  jmp $FFE2               ; bank 2 draws the rest of the picture
+SplGo2  jmp GoTitle               ; bank 2 draws the rest of the picture
 TopWal0
         ; --- top wall: its length shows your energy ---
         lda Meter
@@ -740,7 +816,7 @@ TopWal0
         sta PF1
         lda Wall2,y
         sta PF2
-        jmp $FFB0               ; bank 5 goes on from here
+        jmp GoField               ; bank 5 goes on from here
 
 FieldEnd                        ; we are in the blank line below the field
         lda RD+Two
@@ -823,7 +899,7 @@ OsPad   dex                     ; of a line, so every frame has 262 lines
         lda #39
 OsTimer sta TIM64T
         inc Frame
-        jmp $FFD6
+        jmp GoGame
 GameDone                        ; time left: start with the next picture
         lda Playing
         beq WaitOS
@@ -1904,8 +1980,8 @@ VShRest cmp #PLUCK
         lda #1
         sta Dec0
         bne VShOk               ; always
-        echo "Bank 0 left:", STUBS-*
-        BANK_ENDS $1000
+        echo "Bank 0 left:", STUBS0-*
+        BANK_ENDS 0
 
 ; ======================================================================
 ; BANK 1: the game and the music
@@ -2012,7 +2088,7 @@ GameCol lda INTIM               ; no time: the colours can wait a frame
         bcs GameX
         ldy #4
         jsr CallDg1
-GameX   jmp $FFDC
+GameX   jmp GoGamDn
 
 ; ======================================================================
 ; Console switches, button and paddle
@@ -3487,8 +3563,8 @@ RitTab  .byte 0,$FF,1,0         ; for each ending: slow down when these are 0
 EndLen  .byte 15,10,15,15        ; steps in the last bar
 OutBeat .byte KICK2|$80,0,$80,0,SNAR2,0,$80,0
         .byte KICK2|$80,0,$80,0,SNARE,TOMH,TOMM,TOML
-        echo "Bank 1 left:", STUBS-*
-        BANK_ENDS $2000
+        echo "Bank 1 left:", STUBS1-*
+        BANK_ENDS 1
 
 ; ======================================================================
 ; BANK 2: the title. Blocks fly in and the paddle plays a tune with them;
@@ -3533,7 +3609,7 @@ SpHlpSm lda SpL
         bne SpNoHlp
         lda SpT
         bpl SpNoHlp
-        jmp $FFEE
+        jmp GoHelp
 SpHlpIn sta HelpSw
 SpNoHlp
         endif
@@ -3781,7 +3857,7 @@ SpWait  lda Frame               ; wait 17 seconds (half of it: bank 7's help)
 SpEnd   lda INTIM
         bne SpEnd
         sta WSYNC
-        jmp $FFE8
+        jmp GoSplDn
 
 ; Final score: draws SCORE and the six digits under it, a row a frame and
 ; 8 frames each. Every one has a note.
@@ -4815,8 +4891,8 @@ SpMask
         .byte $00,$00,$00,$F0,$00,$00,$00,$00,$F0,$00
         .byte $00,$00,$00,$80,$3E,$00,$00,$00,$80,$3E
         .byte $00,$00,$00,$00,$00,$1F,$00,$00,$00,$00
-        echo "Bank 2 left:", STUBS-*
-        BANK_ENDS $3000
+        echo "Bank 2 left:", STUBS2-*
+        BANK_ENDS 2
 ; ======================================================================
 ; BANK 3: the composer. Called once a frame, on frame 1 and 2 of a step.
 ; ======================================================================
@@ -5306,13 +5382,15 @@ EvBar   cmp #K_BAR
         tay
         lda Rnd+1               ; up or down, where the pitch can slide
         bmi EvBarU
-        lda BendT-1,y
+        lda ChordTab-1,y
+        and #$10
         beq EvBarU
         txa
         tay
         dey
         bpl EvBarD              ; always
-EvBarU  lda BendT,y
+EvBarU  lda ChordTab,y
+        and #$10
         beq EvBar00
         txa
         tay
@@ -5839,30 +5917,6 @@ MidMem0 lda #0
         rts
 MidBits .byte 1,2,4,8,16,32,64
 
-; can a note slide from each row to the next one up? 11 for each keyboard
-        .byte 0
-BendT
-        .byte 1,0,0,1,0,1,1,1,1,1,0
-        .byte 1,0,0,1,1,1,1,1,1,1,0
-        .byte 1,1,1,1,1,1,1,1,0,1,0
-        .byte 1,1,0,1,0,1,1,1,1,1,0
-        .byte 1,1,1,0,0,0,1,1,1,1,0
-        .byte 1,1,1,1,1,0,1,1,1,1,0
-        .byte 1,1,0,1,1,1,1,1,1,1,0
-        .byte 1,0,0,1,0,1,0,1,1,1,0
-        .byte 1,0,0,1,0,1,1,1,1,1,0
-        .byte 1,1,0,1,0,0,1,1,1,1,0
-        .byte 1,1,1,1,0,1,1,1,1,1,0
-        .byte 1,1,0,1,0,0,1,1,1,1,0
-        .byte 0,0,1,1,0,1,1,1,1,1,0
-        .byte 1,1,1,0,1,1,1,1,1,1,0
-        .byte 1,1,1,1,1,0,1,1,1,1,0
-        .byte 1,0,0,1,0,0,1,1,1,1,0
-        .byte 0,0,1,0,1,1,1,1,1,1,0
-        .byte 1,1,0,1,1,1,1,1,1,1,0
-        .byte 0,0,1,1,1,1,1,0,1,1,0
-        .byte 1,1,1,1,1,0,1,1,1,1,0
-
 ; --- choose the next row: a small step, then the nearest chord note
 ;     in a row that has no ball in it ----------------------------------
 NextNote
@@ -6191,27 +6245,28 @@ OFFS    = *-Offs
 TightTab .byte 0,0,1,0,1,    3,  0, 0,  0,  0,   0,   0,    0,    0,   0,    0
 ArcTo3  ARC_TO
 ; Which chords each row belongs to: 1, 2, 4, 8 for chord 0, 1, 2, 3
+; (+16: a note can slide from this row to the next one up)
 ChordTab
-        .byte 6,7,8,3,9,7,8,3,9,6,7
-        .byte 5,7,0,11,10,5,8,7,0,11,5
-        .byte 10,12,3,4,10,5,10,1,3,10,5
-        .byte 6,8,7,3,9,7,8,3,9,8,7
-        .byte 6,7,8,5,9,7,8,5,9,8,7
-        .byte 10,5,3,4,11,5,3,4,11,10,5
-        .byte 3,9,6,3,9,7,8,3,12,6,7
-        .byte 4,11,10,5,3,5,4,11,10,5,3
-        .byte 9,6,7,8,9,7,8,3,9,6,8
-        .byte 5,8,7,11,10,5,8,7,4,11,10
-        .byte 6,7,8,3,6,7,8,3,9,6,7
-        .byte 4,5,7,11,10,5,8,7,11,10,5
-        .byte 3,5,10,12,3,5,10,12,3,4,10
-        .byte 6,7,8,3,8,7,8,3,9,8,7
-        .byte 8,7,8,5,9,7,8,5,2,9,8
-        .byte 5,3,4,11,10,5,3,4,11,10,5
-        .byte 3,9,6,7,9,7,8,3,12,6,7
-        .byte 10,5,4,11,10,5,3,4,11,5,3
-        .byte 9,7,8,4,9,7,8,3,3,9,6
-        .byte 10,5,7,4,11,5,8,7,4,11,10
+        .byte 22,7,8,19,9,23,24,19,25,22,7
+        .byte 21,7,0,27,26,21,24,23,16,27,5
+        .byte 26,28,19,20,26,21,26,17,3,26,5
+        .byte 22,24,7,19,9,23,24,19,25,24,7
+        .byte 22,23,24,5,9,7,24,21,25,24,7
+        .byte 26,21,19,20,27,5,19,20,27,26,5
+        .byte 19,25,6,19,25,23,24,19,28,22,7
+        .byte 20,11,10,21,3,21,4,27,26,21,3
+        .byte 25,6,7,24,9,23,24,19,25,22,8
+        .byte 21,24,7,27,10,5,24,23,20,27,10
+        .byte 22,23,24,19,6,23,24,19,25,22,7
+        .byte 20,21,7,27,10,5,24,23,27,26,5
+        .byte 3,5,26,28,3,21,26,28,19,20,10
+        .byte 22,23,24,3,24,23,24,19,25,24,7
+        .byte 24,23,24,21,25,7,24,21,18,25,8
+        .byte 21,3,4,27,10,5,19,20,27,26,5
+        .byte 3,9,22,7,25,23,24,19,28,22,7
+        .byte 26,21,4,27,26,21,19,20,27,21,3
+        .byte 9,7,24,20,25,23,24,3,19,25,6
+        .byte 26,21,23,20,27,5,24,23,20,27,10
         .byte 1,9,5,10,10,2,12,5,12,6,1      ; the drums, see Chord3
 
 ; The chord progressions, see CHORD_SUB. Number 11 has to be 44 bytes after the
@@ -6343,8 +6398,8 @@ OutRow  .byte 9,8,7,6,5,0,0,0
         .byte 7,8,9,6,5,0,0,0
         .byte 10,8,7,6,5,0,0,0
 OutDrum .byte 6,4,1,0,3
-        echo "Bank 3 left:", STUBS-*
-        BANK_ENDS $4000
+        echo "Bank 3 left:", STUBS3-*
+        BANK_ENDS 3
 ; ======================================================================
 ; BANK 4: what the game does not need in every frame. Y = what
 ; ======================================================================
@@ -8038,8 +8093,8 @@ XEnd1   sta Playing
 BarTab4 .byte 16,16,16,12,16,16,12,16,12,16
 KitOfs4 .byte 0,11,22,33
 KitTab  KIT_TABLE
-        echo "Bank 4 left:", STUBS-*
-        BANK_ENDS $5000
+        echo "Bank 4 left:", STUBS4-*
+        BANK_ENDS 4
         org $6000
         rorg $F000
         ds 256,$FF              ; the extra RAM sits here
@@ -8183,7 +8238,7 @@ Row2    sta WSYNC               ; --- line 0; A = white ball
         sta GRP0
         sta ENAM0
         sta ENABL
-        jmp $FFB6
+        jmp GoFldEn
 Row2Ok  stx Row
         lda RD+PosM,x
         sta HMM1
@@ -8387,8 +8442,8 @@ ShapeTb
         SPARKS K2,Rob1,A
         SPARKS K1,Rob1,B
         SPARKS K2,Rob2,C
-        echo "Bank 5 left:", STUBS-*
-        BANK_ENDS $6000
+        echo "Bank 5 left:", STUBS5-*
+        BANK_ENDS 5
         org $7000
         rorg $F000
         ds 256,$FF
@@ -8794,7 +8849,7 @@ GrvVer
         bcc GrvLvl
         ldx #1
         bne GrvLvl
-GrvCho  cpx #2
+GrvCho  cpx #3                  ; (never thinner than with a lower multiplier)
         bcs GrvLvl
         lda RD+ColL             ; (player 2 has the drums)
         bne GrvLvl
@@ -9917,8 +9972,8 @@ ShUp2   lda Timer
         sta WR+PadTop2
 ShNone  rts
         endif
-        echo "Bank 6 left:", STUBS-*
-        BANK_ENDS $7000
+        echo "Bank 6 left:", STUBS6-*
+        BANK_ENDS 6
         org $8000
         rorg $F000
         ds 256,$FF              ; the extra RAM sits here
@@ -10030,7 +10085,7 @@ HDone
 HWait   lda INTIM
         bne HWait
         sta WSYNC
-        jmp $FFE8
+        jmp GoSplDn
 
 HClear  lda #0
         sta GRP0
@@ -11207,5 +11262,5 @@ EchHop  .byte 1,4,7,9,11,13,14,15,16,17,18,18,18,18,17,16,15,14,13,11,9,7,4,1
 RowY7   ROW_LINES
 HitBit7 .byte $10,$20,$40,$40,$40
         ARC_SPEED 7
-        echo "Bank 7 left:", STUBS-*
-        BANK_ENDS $8000
+        echo "Bank 7 left:", STUBS7-*
+        BANK_ENDS 7
