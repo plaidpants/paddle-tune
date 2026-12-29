@@ -2329,6 +2329,9 @@ Touch   cmp #FIELD_H            ; (not in the game any more)
         clc
         adc #BLOCK_H-1
         sta Temp2
+        ldy Temp3
+        cpy #K_DIAG             ; this one does not stay at that line: XTouch
+        beq TouchDi
         lda RowY,x
         sec
         sbc Temp
@@ -2336,9 +2339,6 @@ Touch   cmp #FIELD_H            ; (not in the game any more)
         adc #BLOCK_H-1
         cmp Temp2
         bcc TouchY
-        ldy Temp3
-        cpy #K_DIAG             ; it is not at that line any more: XTouch
-        beq TouchDi
         cpx RD+ChRow
         bne TouchNo
         cpy #K_BAR
@@ -6030,7 +6030,9 @@ OutKind .byte K_BAR|$30,1,4,0           ; the last note for each ending
         rorg $F000
         ds 256,$FF              ; the extra RAM sits here
 
-Extras  dey
+Extras  cpy #14                 ; (first: two scores have little time)
+        beq XTouch
+        dey
         bpl *+5
         jmp XSplit
         bne ExtNo1
@@ -6058,7 +6060,8 @@ ExtNo1
         bne *+5
         jmp XNxt
         dey
-        beq XArc
+        bne *+5
+        jmp XArc
         dey
         bne *+5
         jmp XOver
@@ -6071,23 +6074,42 @@ ExtNo1
         dey
         bne *+5
         jmp XFinal
-; A 45 degree or arc ball that is late: does the paddle (Temp, Temp2: see Touch)
-; touch it where it is now? Every touch that shows counts, until it has passed
-; the paddle. Carry: yes. Keeps X
-; With two, both have the reach of the thick one: the whole step
-XTouch  lda RD+Two
-        bne *+8
-        lda Sub
-        cmp #HIT_X-PAD_X+8
-        bcs XTouNo
+; A 45 degree or arc ball: does the paddle (Temp, Temp2: see Touch) touch it where
+; it is now? Its row counts only in the first two frames; after that every touch
+; that shows, and no other, until it has passed the paddle. Carry: yes. Keeps X
+; With two players both have the reach of the thick paddle
+XTouch  lda Phase
+        cmp #2
+        bcs XTouLat
+        lda RowYX,x
+        sec
+        sbc Temp
+        clc
+        adc #BLOCK_H-1
+        cmp Temp2
+        bcs XTouLat
+        sec
+        rts
+XTouLat ldy #PAD_X-8+1          ; its x has to be so much
+        lda RD+Two
+        beq *+4
+        ldy #PAD_X-8-4+1
+        sty Temp4
+        lda ArcMode
+        beq XTouSub
+        lda DiagX               ; (an arc ball is faster than the others)
+        cmp Temp4
+        bcc XTouNo
+        bcs XTouArc             ; always
+XTouSub lda #HIT_X+2            ; (the picture is a frame behind)
+        sec
+        sbc Sub
+        cmp Temp4
+        bcc XTouNo
         lda Sub
         asl
         sta Temp4               ; so many lines from its row
-        lda ArcMode
-        beq XTouDia
-        lda DiagY
-        bcc XTouCmp             ; always
-XTouDia lda RowYX,x
+        lda RowYX,x
         bit DiagRow
         bmi XTouDn
         sec
@@ -6106,6 +6128,8 @@ XTouDn  clc
         eor #$FF
         clc
         adc #<[1+2*[160+BLOCK_Y]]
+        bcc XTouCmp             ; always
+XTouArc lda DiagY
 XTouCmp sec
         sbc Temp
         clc

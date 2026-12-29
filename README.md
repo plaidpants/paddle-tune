@@ -251,7 +251,7 @@ little louder. In the fourth bar step 14 is an octave higher. The walls pulse wi
 fill `OneSty` and `WalSty` with zeros.
 
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
-until the block has passed the paddle. With two players both have the reach of the thick paddle.
+until the block has passed the paddle. Its row counts only in the first two frames; after that nothing but a touch that shows. With two players both have the reach of the thick paddle.
 
 **Bounce blocks** (`CmpArc` in bank 3): `ArcQ` counts the steps to the last return. No other note is due in that step, whatever the
 groove, and at most one while the block is away, 3 to 5 steps before the return.
