@@ -255,6 +255,11 @@ samba, disco, habanera, house or dembow groove start with two bars of just the b
 the second. Then comes a crash, and the bass joins. Not in the two-color or drum levels. Bit 7 of `WaveN` says that it is on, until
 the first chorus. To switch it off, fill `OpnSty` with zeros. Songs to try: 022174, 031115, 064396.
 
+**Verses with few notes** (`W_FEW` in `NewWave`, `NextNote`): from level 2 on, the first verse of songs whose code ends in 2, 3, 6
+or 7 keeps to four rows next to each other, with quick pairs and notes off the beat. If none of the four rows is free, there is a
+rest. Not in the two-color or drum levels. Bit 6 of `WaveN` says so, from `XStart`; to switch it off, take `and #2` there to `and #0`.
+Songs to try: 022076, 044302, 062463.
+
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
 until the block has passed the paddle. Its row counts only in the first two frames; after that nothing but a touch that shows. With two players both have the reach of the thick paddle.
 

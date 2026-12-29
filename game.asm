@@ -82,6 +82,7 @@ W_MIX1  = 12
 W_MIX2  = 13
 WAVES   = 14
 W_THREES = 14           ; accents in threes, see NewWave
+W_FEW   = 15            ; a verse with three or four notes, see NextNote
 
 ; Playing: what the game is doing
 S_TITLE   = 0
@@ -187,7 +188,8 @@ MisAt     = ScOfs+3     ; Misses at the last hit; bit 7: slower than usual
 WaveC     = ScOfs+4     ; composer's wave * 8
 GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern;
                         ; bits 6 and 7: how loud, 0 = loud to 3 = very soft
-WaveN     = ScOfs+6     ; waves so far in this song. Bit 7: it opens with just the beat
+WaveN     = ScOfs+6     ; waves so far in this song. Bit 7: it opens with just the beat,
+                        ; bit 6: the first verse has three or four notes
 StartLv   = ScOfs+7     ; level to start at, set with SELECT
 Arp       = ScOfs+8     ; middle row of the chord being played, or NONE
 ArpI      = ScOfs+9
@@ -5581,6 +5583,20 @@ BendT
 ; --- choose the next row: a small step, then the nearest chord note
 ;     in a row that has no ball in it ----------------------------------
 NextNote
+; Few notes: only four rows, just above where the keyboard is split, or in the middle
+        ldy RD+WaveC
+        cpy #W_FEW*8
+        bne NxtAll
+        ldy RD+ScOfs
+        lda SplT,y
+        bne *+4
+        lda #4
+        sta Shp
+        clc
+        adc #4
+        sta Shp+1
+        jmp HandNot
+NxtAll
         lda #0                  ; the rows to choose from: Shp to Shp+1 - 1
         sta Shp
         lda #ROWS
@@ -5745,7 +5761,10 @@ NearNo  ldy Temp3
         bcc Near
         ldx FreeRow
         bpl Found
-        bmi Far                 ; look further away
+        ldx RD+WaveC            ; few notes: a rest
+        cpx #W_FEW*8
+        beq NoRoom
+        bne Far                 ; look further away
 FindFree ldy #0
 Far     lda Temp                ; any free row
         clc
@@ -5794,9 +5813,15 @@ NewWave ldx Shp
         lda RD+WaveN            ; first verse: 0, the others: 2
         tay
         ora #2
+        and #$BF
         sta WR+WaveN
         tya
-        and #$7F
+        asl
+        bmi WaveFew
+        lsr
+        bpl WaveNth             ; always
+WaveFew lda #W_FEW
+        bne WaveSe3             ; always
 WaveNth sta Shp+1
         lda Level
         cmp #LISTED
@@ -6010,6 +6035,7 @@ CellPick
         .byte C_ONE,C_TWO,C_RUN2,C_BAR,C_MARCH,C_DIAG,C_RUN3,C_SPL2
         .byte C_TWO,C_RUN3,C_DIVE,C_FAST,C_FORM,C_MARCH2,C_ARC,C_SPL3
         .byte C_TWO,C_TWO,C_TWO,C_TWO,C_TWO,C_TWO,C_TWO,C_TWO
+        .byte C_RUN2,C_OFF,C_TWO,C_ONE,C_RUN2,C_OFF,C_TWO,C_RUN2
 ; The waves of each level: first verse, chorus, the other verse, bridge. The
 ; levels after these take any.
 WaveTab .byte W_CALM,W_ONES,W_LONG,0
@@ -7031,10 +7057,14 @@ ClearX
         ldx #ROWS-1
 ClrLpX  lda RowColX,x
         sta WR+ColR,x
-        lda #0
-        sta Kind,x
         dex
         bpl ClrLpX
+        lda #0
+.row    set 0
+        repeat ROWS
+        sta Kind+.row
+.row    set .row+1
+        repend
         rts
 RowColX ROW_COLOURS
 ; The arc, for each tempo: movement along the tables, and height of one row
@@ -7048,12 +7078,13 @@ ArcTo1  ARC_TO
 ArcDir  .byte 0,0,0,0,0,1,1,2,2,2,2      ; 0 high, 1 lower, 2 downwards
 
 XStart
-        ldx #ROWS-1             ; the title used this memory
-        lda #$44                ; any valid position
-StPos   sta WR+PosP,x
-        sta WR+PosM,x
-        dex
-        bpl StPos
+        lda #$44                ; the title used this memory. Any valid position
+.pos    set 0                   ; (no loop: this frame is full)
+        repeat ROWS
+        sta WR+PosP+.pos
+        sta WR+PosM+.pos
+.pos    set .pos+1
+        repend
         lda #80
         sta WR+P0X
         sta WR+M0X
@@ -7102,11 +7133,17 @@ StDrumN txa
         bne StOpnN
         lda SongNo
         beq StOpnN
+        lda RD+SongSd+1         ; and the first verse of some has few notes: with a
+        and #2                  ; 2, 3, 6 or 7 as the last digit (NextNote, bank 3)
+        beq *+4
+        lda #$40
+        sta WR+WaveN
         lda RD+SongSd
         lsr
         bcc StOpnN
         ldx RD+Style
         lda OpnSty,x
+        ora RD+WaveN
         sta WR+WaveN
 StOpnN
         endif
@@ -9067,7 +9104,7 @@ DrfFast lda Temp
 ; paddle height for a chord, by the distance from its lowest to its highest row
 WideTab .byte 0,42,54,68,84,98,110
 ; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
-WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1,0
+WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1,0,0
 Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
 
