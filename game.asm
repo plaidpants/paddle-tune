@@ -60,7 +60,7 @@ WALL_H    = 4
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 48          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 49          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -2272,9 +2272,14 @@ Tally   ldx Note
         adc Misses
         cmp #ROWS
         bcs TallyEnd
-        lda #3                  ; three blocks
-        sta Kind,x
-        sta Dist,x
+        ldy #3                  ; three blocks
+        sty Kind,x
+        sty Dist,x
+        cmp #5                  ; the chord runs up, twice: after misses it starts
+        bcs *+4                 ; later, so that it always ends on the key note
+        adc #7
+        sbc #5
+        jsr FinNote
         jsr PlayNote
         inc Note
         lda #9
@@ -2316,11 +2321,13 @@ ToCard  bit RD+Comp             ; only listening: back to its code
         else
         jmp InShow
         endif
+        lda #18
+        bne EndSon1             ; always
+EndSong lda #19                 ; the last note has rung out
+EndSon1 pha
         jsr ClearRows
-        ldy #18
-        jmp CallX
-EndSong jsr ClearRows           ; the last note has rung out
-        ldy #19
+        pla
+        tay
         jmp CallX
 
 ; add A (decimal) to the score
@@ -2342,11 +2349,10 @@ AddScoX bit RD+Comp             ; X = 0: player 1, 3: player 2. Keeps Y
 AddScoR rts
 
 ; --- every ball is one step closer; is one due now? -------------------
-Advance lda RD+WideT
+Advance ldx RD+WideT
         beq AdvThin
-        sec
-        sbc #1
-        sta WR+WideT
+        dex
+        stx WR+WideT
 AdvThin lda FormG
         beq AdvForm
         dec FormG
@@ -2584,6 +2590,12 @@ PlayTwo ldy #17                 ; (both in bank 4)
         bne PlayDr1
 PlayDrm ldy #16
 PlayDr1 jmp CallX
+FinNote clc                     ; X = the row of note A of the last run
+        adc RD+ScOfs
+        tax
+        lda FinRow,x
+        tax
+        rts
 SetNote txa                     ; pitch of row X in this level's scale
         clc
         adc RD+ScOfs
@@ -3097,21 +3109,14 @@ BkLong  cmp #7
         cmp #14
         bcs BkFinX
         sbc #8-1                ; step 8 to 13
-BkRun   sta Temp                ; note 0 to 5 of the chord
-        clc
-        adc RD+ScOfs
-        tax
-        lda FinRow,x
-        tax
+BkRun   tay                     ; note 0 to 5 of the chord; the blocks are stairs
         lda #K_FLY
-        sta Kind,x
+        sta Kind+5,y
         lda #HIT_X
-        sta Dist,x
-        lda Temp
-        pha
+        sta Dist+5,y
+        tya
+        jsr FinNote
         jsr PlayOn
-        pla
-        sta Temp
         lda BStep
         cmp #13
         beq BkRing
@@ -3445,28 +3450,29 @@ RowY    ROW_LINES
 
 ; For each scale: the bass notes of chords 0 to 3 (0 is the home chord, 2 and 3
 ; lead back to it) and one for the end, as in ScaleF; and rows of the home chord
-; that run up at the end
+; that run up at the end, all in one part of a split keyboard,
+; from the key note to the key note
 BassF
-        .byte $4F,$52,$57,$50,$4F, 3,4,5,7,8,10 ; C major, 5 notes
-        .byte $52,$4F,$57,$50,$52, 1,3,5,7,9,10 ; A minor
-        .byte $C6,$52,$50,$4F,$C6, 2,5,7,8,10,5 ; D dorian
-        .byte $4F,$52,$57,$50,$4F, 3,4,5,7,8,10 ; C major with B
-        .byte $52,$C6,$57,$50,$52, 3,4,5,7,8,10 ; A harmonic minor
-        .byte $52,$4F,$C6,$1F,$52, 2,4,5,6,8,10 ; A minor, 5 notes
-        .byte $1A,$1F,$4F,$C6,$1A, 1,3,4,5,7,10 ; G major
-        .byte $1F,$1A,$52,$50,$1F, 4,5,7,9,10,5 ; E minor, 5 notes
-        .byte $C6,$50,$1A,$52,$C6, 2,4,5,7,8,5 ; D major
-        .byte $52,$4F,$57,$50,$52, 2,3,5,7,9,5 ; A minor, eastern
+        .byte $4F,$52,$57,$50,$4F, 5,7,8,7,8,10 ; C major, 5 notes
+        .byte $52,$4F,$57,$50,$52, 0,3,5,7,9,10 ; A minor
+        .byte $C6,$52,$50,$4F,$C6, 5,7,8,10,7,5 ; D dorian
+        .byte $4F,$52,$57,$50,$4F, 5,7,8,7,8,10 ; C major with B
+        .byte $52,$C6,$57,$50,$52, 5,7,8,7,8,10 ; A harmonic minor
+        .byte $52,$4F,$C6,$1F,$52, 1,2,4,5,8,10 ; A minor, 5 notes
+        .byte $1A,$1F,$4F,$C6,$1A, 5,4,5,7,5,10 ; G major
+        .byte $1F,$1A,$52,$50,$1F, 5,7,9,7,10,9 ; E minor, 5 notes
+        .byte $C6,$50,$1A,$52,$C6, 5,7,8,7,6,5 ; D major
+        .byte $52,$4F,$57,$50,$52, 5,7,9,7,6,5 ; A minor, eastern
         .byte $4F,$52,$57,$50,$4F, 1,3,5,7,8,10 ; C major, 5 notes
-        .byte $52,$4F,$57,$50,$52, 2,3,5,7,8,10 ; A minor
-        .byte $C6,$52,$50,$4F,$C6, 0,1,4,5,8,5 ; D dorian
+        .byte $52,$4F,$57,$50,$52, 5,7,8,7,8,10 ; A minor
+        .byte $C6,$52,$50,$4F,$C6, 5,7,8,7,6,5 ; D dorian
         .byte $4F,$52,$57,$50,$4F, 1,3,5,7,8,10 ; C major with B
-        .byte $52,$C6,$57,$50,$52, 3,4,5,7,9,5 ; A harmonic minor
-        .byte $52,$4F,$C6,$1F,$52, 1,3,5,6,8,10 ; A minor, 5 notes
-        .byte $1A,$1F,$4F,$C6,$1A, 1,3,4,5,7,10 ; G major
+        .byte $52,$C6,$57,$50,$52, 1,3,4,5,7,5 ; A harmonic minor
+        .byte $52,$4F,$C6,$1F,$52, 5,6,8,6,8,10 ; A minor, 5 notes
+        .byte $1A,$1F,$4F,$C6,$1A, 5,4,5,7,5,10 ; G major
         .byte $1F,$1A,$52,$50,$1F, 5,6,8,9,10,5 ; E minor, 5 notes
-        .byte $C6,$50,$1A,$52,$C6, 4,5,7,8,9,5 ; D major
-        .byte $52,$4F,$57,$50,$52, 2,4,5,7,9,5 ; A minor, eastern
+        .byte $C6,$50,$1A,$52,$C6, 1,4,5,7,4,5 ; D major
+        .byte $52,$4F,$57,$50,$52, 1,2,4,5,7,5 ; A minor, eastern
         .byte 0,0,0,0,0, 1,3,5,7,8,10 ; drums
 FinRow  = BassF+5
 KICK2   = cKick2-DrCV
@@ -4998,7 +5004,17 @@ CmpClos
         asl
         asl
         asl
-        sta OutI
+        tax
+        ldy OutRow,x            ; its first row is taken? Then another one
+        lda Kind,y
+        beq *+6
+        txa
+        eor #8
+        tax
+        lda RD+DrumL
+        beq *+4
+        ldx #OutDrum-OutRow
+        stx OutI
         lda Rand+1              ; and an ending, not the same as last time
         and #3
         cmp #3
@@ -5019,28 +5035,15 @@ OutEnd  sec
 OutWide
         lda #16+LEAD+6          ; the paddle grows as the melody starts
         sta WR+WideT
-; Closing melody: four beats that walk to C over the G chord, then the
-; last note, C, on the first beat of the last bar.
+; Closing melody: four beats that walk to the key note, which comes on the first
+; beat of the last bar.
 OutNow  ldx OutI
         lda OutRow,x
         tay
         lda Kind,y              ; row still in use: take the nearest free one
         beq OutFree
         sty Temp
-        txa
-        and #7
-        cmp #4
-        bne OutNear
-        ldy #5                  ; the last note must be a C
-        lda Kind+5
-        beq OutFree
-        ldy #1
-        lda Kind+1
-        beq OutFree
-        ldy #10
-        lda Kind+10
-        beq OutFree
-OutNear jsr FindFree
+        jsr FindFree
         ldy Note
 OutFree sty Note
         lda #LEAD
@@ -5137,7 +5140,23 @@ ArcBack lda Note
         lda #7
         sta Tight
         bne CmpArcE             ; always
-CmpNow  ldx RD+Style            ; may anything be due on this step?
+CmpNow  ldx RD+Style
+        lda CBar                ; the last steps of a part: nothing more, or you
+        and #3                  ; could not reach the start of the next one
+        cmp #3
+        bne CmpNowA
+        lda BarTab,x
+        sbc CStep               ; (carry is set)
+        cmp #4
+        bcc CmpNowB
+        bne CmpNowA
+        lda Note                ; on the last beat: if it is not at the bottom
+        cmp #5
+        bcs CmpNowA
+CmpNowB ldy #1
+        sty Wait
+        jmp CmpEnd
+CmpNowA                         ; may anything be due on this step?
         lda Prog
         and #4
         beq CmpNow1
@@ -5520,7 +5539,7 @@ LatBeg  ldx ArcQ                ; the chorus starts on the first beat, and
         bne LateWav             ; always from the same row
         stx Event2
         sty Note
-        ldy #7
+        ldy #3                  ; (near that row)
         sty Tight
         ldy Wait
         cpy #5
@@ -5915,17 +5934,23 @@ HandMsk sta Temp2
         bcs HandL1
         lda #4
         sta Wait
-HandL1  lda CStep
+HandL1  lda #4                  ; (not too far from a high one)
+        ldx Note
+        cpx #7
+        bcs HandL3
+        lda CStep
         lsr
         lsr
         and #2
-        bpl NoteOk              ; always
+HandL3  jmp NoteOk
 HandL2  lda Note
         cmp Shp+1
         bcc HandGo
-        lda Rnd+1               ; coming down: anywhere there
-        and #3
-        bpl HandGo              ; always
+        lda Rnd+1               ; coming down: near the top there
+        lsr
+        lda Shp+1
+        sbc #1
+        jmp NoteOk
 HandSta lda Note
         cmp Temp
         bcs HandR
@@ -5937,11 +5962,11 @@ HandR   lda Temp
         lda Note
         cmp Shp
         bcs HandGo
-        lda Rnd+1               ; coming up
-        and #3
-        clc
-        adc Shp
-        bne HandGo              ; always
+        lda Rnd+1               ; coming up: near the bottom there
+        lsr
+        lda Shp
+        adc #0
+        jmp NoteOk
 HandNot lda Note
 HandGo  sta FreeRow
         jsr RandBar
@@ -6313,11 +6338,13 @@ WaveTab .byte W_CALM,W_ONES,W_LONG,0
 WaveCol .byte W_ONES,W_ONES,W_RUNS,W_RUNS,W_FAST,W_MARCH,W_FAST,W_DIVE
         .byte W_MARCH,W_FORM,W_FORM,W_DIVE,W_RUNS,W_FORM
 ; and in a drum level
-; Closing melodies: four beats and the last note, all rows of the scale
-OutRow  .byte 9,8,7,6,5,0,0,0           ; A G E D C, down
-        .byte 4,6,7,6,5,0,0,0           ; A D E D C
-        .byte 2,3,4,6,5,0,0,0           ; D E A D C
-        .byte 4,3,0,2,1,0,0,0           ; A E A D C, low
+; Closing melodies: four beats and the last note. Five different rows, as a row is
+; only free again after 12 steps or more; all in the high part of a split keyboard
+OutRow  .byte 9,8,7,6,5,0,0,0
+        .byte 8,9,7,6,5,0,0,0
+        .byte 7,8,9,6,5,0,0,0
+        .byte 10,8,7,6,5,0,0,0
+OutDrum .byte 6,4,1,0,3
         echo "Bank 3 left:", STUBS-*
         BANK_ENDS $4000
 ; ======================================================================
@@ -10496,14 +10523,14 @@ DrmPats
         .byte $3F,$FF,$4F,$2F,$5F,$FF,$6F,$7F ; 3...4.2.5...6.7.
         .byte $3F,$FF,$4F,$FF,$5F,$7F,$6F,$FF ; 3...4...5.7.6...
         .byte $5F,$F3,$FF,$4F,$FF,$7F,$6F,$FF ; 5..3..4...7.6...
-        .byte $3F,$2F,$4F,$FF,$5F,$7F,$6F,$8F ; 3.2.4...5.7.6.8.
-        .byte $5F,$F3,$FF,$4F,$F7,$FF,$6F,$8F ; 5..3..4..7..6.8.
+        .byte $3F,$2F,$4F,$FF,$5F,$7F,$6F,$FF ; 3.2.4...5.7.6...
+        .byte $5F,$F3,$FF,$4F,$F7,$FF,$6F,$FF ; 5..3..4..7..6...
         .byte $3F,$FF,$BF,$F5,$FF,$7F,$CF,$FF ; 3...A..5..7.B...
-        .byte $3F,$F5,$4F,$FF,$7F,$6F,$FF,$8F ; 3..54...7.6...8.
-        .byte $5F,$FF,$6F,$FF,$BF,$DF,$0F,$FF ; 5...6...A.C.0...
+        .byte $3F,$F5,$4F,$FF,$7F,$6F,$FF,$FF ; 3..54...7.6.....
+        .byte $5F,$FF,$6F,$FF,$BF,$FF,$DF,$FF ; 5...6...A...C...
         .byte $5F,$FC,$FF,$4F,$3F,$2F,$1F,$FF ; 5..B..4.3.2.1...
         .byte $3F,$4F,$5F,$6F,$7F,$8F,$9F,$FF ; 3.4.5.6.7.8.9...
-        .byte $3F,$FF,$6F,$FF,$EF,$FF,$DF,$FF ; 3...6...D...C...
+        .byte $3F,$FF,$1F,$0F,$FF,$EF,$FF,$FF ; 3...1.0...D.....
         .byte $3F,$FF,$FF,$FF,$FF,$FF,$DF,$0F ; 3...........C.0.
 RunLen  .byte 2,2,2,4
 RunRow  .byte 4,6,1,4
