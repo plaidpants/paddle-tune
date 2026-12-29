@@ -50,16 +50,16 @@ controls and then Stella's keys, each for about 8 seconds. What is set now is ye
 with three songs four levels apart: 1, 5 and 9, then 2, 6 and 10, and so on up to 12 (or from the level set with SELECT);
 a paddle button (click) leaves it. SELECT also works in the first seconds of the demo ROMs.
 
+| | |
+|---|---|
+| ![Help page for the console](screenshots/help-console.png) | ![Help page for Stella](screenshots/help-stella.png) |
+
 **Force shield:** press your paddle's button during a song. For about two beats a sparkling line runs from top to bottom, and every
 block that arrives bounces off and plays its note, in both colors. It costs a quarter of a full energy bar, and what it catches gives no
 points and no energy. With too little energy, or while the beat counts you in, nothing happens. In a team game both players' shields use the shared energy. In its
 last beat the line gets darker and flashes, so you can see it end.
 
 ![Force shield](screenshots/force-shield.png)
-
-| | |
-|---|---|
-| ![Help page for the console](screenshots/help-console.png) | ![Help page for Stella](screenshots/help-stella.png) |
 
 **Two players:** the computer plays the second paddle at first; it is blue then. Press the second
 paddle's button (4 key) once more during the song and it turns yellow and is yours. SELECT (F1) gives it back to the computer.
@@ -258,6 +258,10 @@ of the 16 are loud, ring and are twice as wide; the others are softer and shorte
 samba, disco, house or dembow groove, the bass stays on the home note, on steps 0, 3, 6, 8, 11 and 14 of 16, with 0 and 8 a
 little louder. In the fourth bar step 14 is an octave higher. The walls pulse with it (not with a score each). To switch it off,
 fill `OneSty` and `WalSty` with zeros.
+
+**Darker bridge** (`CHORD_SUB`, `SplT`): from level 7 on, the third verse of a longer song is a bridge. In a major or
+D dorian song its chords circle around the darker home note, that of chord 1 (A minor in C major: Am, F, Am, G), and the last one
+leads back to the chorus. The minor scales are dark already and stay as they are. To switch it off, replace the `$0F` in `SplT` with 4.
 
 **Slow opener** (`XStart`, `CellVer`, `GrvOpnN`, `GrvVer`): from level 2 on, songs whose code has an odd second digit and a pop,
 samba, disco, habanera, house or dembow groove start with two bars of just the beat, with two blocks in the first bar and four in

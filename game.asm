@@ -269,7 +269,7 @@ Rand    ds 2            ; main random source
 Rnd     ds 2            ; bar's random source, reloaded so bars can repeat
 SeedA   ds 2
 SeedB   ds 2
-Prog    ds 1            ; chord progression, composer; bit 2: the song's
+Prog    ds 1            ; chord progression (see CHORD_SUB), composer; bit 2: the song's
                         ; second groove
 BProg   ds 1            ; chord progression, backing track
 CStep   ds 1            ; composer: step in bar, bar in section
@@ -394,8 +394,9 @@ ArcLo{1}
         .byte 2,4,5,1,1,3,3,5,5,7,7
         endm
         mac CHORD_SUB
-; chord number for progression A, bar X, in Y
-        and #3
+; chord number for progression A, bar X, in Y. Bits 0, 1 and 3 are the
+; progression: 0 to 3, or 11 for a bridge with a darker home note
+        and #$0B
         asl
         asl
         sta Temp3
@@ -412,10 +413,6 @@ ArcLo{1}
         bpl .ChX
 .ChF    ldy #2
 .ChX    rts
-Progs{1}   .byte 0,1,2,3           ; in C: C  Am F  G
-        .byte 1,2,0,3           ;       Am F  C  G
-        .byte 0,3,1,2           ;       C  G  Am F
-        .byte 2,3,1,0           ;       F  G  Am C
         endm
 
 ; --- the same bytes sit in every bank, so switching is safe -----------
@@ -5287,7 +5284,10 @@ LatKey  stx Shp
         eor Rand
         and #3
         ldx Shp
-        ora KeyGrv,x
+        cpx #2
+        bne *+8
+        ldy RD+ScOfs            ; a bridge: the related groove, and maybe a
+        ora SplT+5,y            ; darker home note
         sta Prog
         lda SeedA
         ora #1
@@ -5425,7 +5425,6 @@ FrmOne
         jmp LateOne
 KeyLo   .byte 0,$E7,$3E         ; verse, chorus, bridge
 KeyHi   .byte 0,$39,$71
-KeyGrv  .byte 0,0,4             ; 4: the related groove
 Forms   .byte 0,1,2,3, 3,2,1,0, 0,2,1,3, 3,1,2,0
         .byte 1,0,2,3, 2,3,1,0, 1,3,2,0, 2,0,1,3
 
@@ -6006,33 +6005,44 @@ ChordTab
         .byte 10,5,7,4,11,5,8,7,4,11,10
         .byte 1,9,5,10,10,2,12,5,12,6,1      ; the drums, see Chord3
 
+; The chord progressions, see CHORD_SUB. Number 11 has to be 44 bytes after the
+; first: it is in SplT
+Progs3   .byte 0,1,2,3           ; in C: C  Am F  G
+        .byte 1,2,0,3           ;       Am F  C  G
+        .byte 0,3,1,2           ;       C  G  Am F
+        .byte 2,3,1,0           ;       F  G  Am C
 ; Is the keyboard split? For each one, as in ChordTab: the first row of the high
 ; part, or 0; the steps of a bar where the low part plays (as in MaskLo); 1: it
-; plays bass notes, 0: a tune of its own
+; plays bass notes, 0: a tune of its own; a bridge: 4, or $0F: with a darker home
+; note, that of chord 1 (A minor in C major). The minor scales are dark as they are
 SplT
-        .byte 5,$01,$01,1,10,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5
-WaveCho .byte W_RUNS,W_FORM,W_DIAG,W_FAST,0,0
-        .byte 0,$00,$00,0,5
-MidNum  .byte 1,2,3,2,0,0
-        .byte 5,$01,$01,1,10,0,0,0,0,0,0
-        .byte 5,$01,$01,1,10,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5,0,0,0,0,0,0
-        .byte 5,$00,$3F,0,10,0,0,0,0,0,0
-        .byte 5,$01,$01,1,10,0,0,0,0,0,0
-        .byte 5,$01,$01,1,10,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5,0,0,0,0,0,0
-        .byte 5,$00,$3F,0,10,0,0,0,0,0,0
-        .byte 5,$00,$3F,0,10,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5,0,0,0,0,0,0
-        .byte 5,$01,$01,1,10,0,0,0,0,0,0
-        .byte 4,$01,$01,1,10,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5,0,0,0,0,0,0
-        .byte 8,$3F,$F0,0,10,0,0,0,0,0,0
-        .byte 0,$00,$00,0,5,0,0,0,0,0,0
-        .byte 0,0,0,0,0,0,0,0,0,0,0
+        .byte 5,$01,$01,1,10,$0F,0,0,0,0,0
+        .byte 0,$00,$00,0,5,4,0,0,0,0,0
+        .byte 0,$00,$00,0,5,$0F
+        if * != Progs3+44
+        err
+        endif
+        .byte 1,2,1,3,0         ;       Am F  Am G
+        .byte 5,$01,$01,1,10,$0F
+WaveCho .byte W_RUNS,W_FORM,W_DIAG,W_FAST,0
+        .byte 5,$01,$01,1,10,4,0,0,0,0,0
+        .byte 0,$00,$00,0,5,4
+MidNum  .byte 1,2,3,2,0
+        .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
+        .byte 5,$00,$3F,0,10,4,0,0,0,0,0
+        .byte 5,$01,$01,1,10,$0F,0,0,0,0,0
+        .byte 5,$01,$01,1,10,4,0,0,0,0,0
+        .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
+        .byte 5,$00,$3F,0,10,4,0,0,0,0,0
+        .byte 5,$00,$3F,0,10,$0F,0,0,0,0,0
+        .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
+        .byte 0,$00,$00,0,5,4,0,0,0,0,0
+        .byte 5,$01,$01,1,10,4,0,0,0,0,0
+        .byte 4,$01,$01,1,10,$0F,0,0,0,0,0
+        .byte 0,$00,$00,0,5,4,0,0,0,0,0
+        .byte 8,$3F,$F0,0,10,$0F,0,0,0,0,0
+        .byte 0,$00,$00,0,5,4,0,0,0,0,0
+        .byte 0,0,0,0,0,4,0,0,0,0,0
 
 ; The groove decides on which steps of a bar a block may be due, and how long
 ; the bar is. The tables are in the order of those in bank 6
@@ -9348,10 +9358,19 @@ DrfSlow ora Temp2
 DrfFast lda Temp
         jmp DrfUsu
 
+Progs6   .byte 0,1,2,3           ; in C: C  Am F  G
+        .byte 1,2,0,3           ;       Am F  C  G
+        .byte 0,3,1,2           ;       C  G  Am F
+        .byte 2,3,1,0           ;       F  G  Am C
 ; paddle height for a chord, by the distance from its lowest to its highest row
 WideTab .byte 0,42,54,68,84,98,110
 ; frames per beat more or less for each kind of wave, W_CALM to W_MIX2
 WaveTmp .byte 2,0,0,2,0,0,-1,-1,0,2,-1,1,0,-1,0,0
+        ds 5
+        if * != Progs6+44
+        err
+        endif
+        .byte 1,2,1,3           ;       Am F  Am G
 Tempo3   .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
 
