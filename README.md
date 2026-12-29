@@ -257,8 +257,14 @@ the first chorus. To switch it off, fill `OpnSty` with zeros. Songs to try: 0221
 
 **Verses with few notes** (`W_FEW` in `NewWave`, `NextNote`): from level 2 on, the first verse of songs whose code ends in 2, 3, 6
 or 7 keeps to four rows next to each other, with quick pairs and notes off the beat. If none of the four rows is free, there is a
-rest. Not in the two-color or drum levels. Bit 6 of `WaveN` says so, from `XStart`; to switch it off, take `and #2` there to `and #0`.
+rest. Not in the two-color or drum levels. Bit 5 of `WaveN` says so, from `XStart`; to switch it off, change `lda #$20` there to `lda #0`.
 Songs to try: 022076, 044302, 062463.
+
+**Mirrored second verse** (`NewWave`, `NextNote`): from level 2 on, in songs whose code ends in 4, 5, 6 or 7, the second verse has the
+rhythm and the kind of blocks of the first one, but every step up becomes a step down. The notes still move to the nearest one
+in the chord, so the mirror is not exact, least of all on four rows. Bit 4 of `WaveN` allows it (`XStart`; `ora #$10` to `ora #0`
+switches it off), bit 6 is set while it plays. `XStart` also decides about the accents in threes now (bit 3).
+Songs to try: 022074, 030084.
 
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
 until the block has passed the paddle. Its row counts only in the first two frames; after that nothing but a touch that shows. With two players both have the reach of the thick paddle.

@@ -188,8 +188,10 @@ MisAt     = ScOfs+3     ; Misses at the last hit; bit 7: slower than usual
 WaveC     = ScOfs+4     ; composer's wave * 8
 GrvNow    = ScOfs+5     ; what the backing track plays: groove * 6 + pattern;
                         ; bits 6 and 7: how loud, 0 = loud to 3 = very soft
-WaveN     = ScOfs+6     ; waves so far in this song. Bit 7: it opens with just the beat,
-                        ; bit 6: the first verse has three or four notes
+WaveN     = ScOfs+6     ; bit 1: the first verse has begun; what this song has (XStart,
+                        ; bank 4): 7: it opens with just the beat, 6: this verse is
+                        ; mirrored, 5: verses with three or four notes, 4: a mirrored
+                        ; second verse, 3: accents in threes
 StartLv   = ScOfs+7     ; level to start at, set with SELECT
 Arp       = ScOfs+8     ; middle row of the chord being played, or NONE
 ArpI      = ScOfs+9
@@ -5247,14 +5249,19 @@ LatKey  stx Shp
         ora #1
         sta SeedB
         jsr NewWave
+        ldy #7
         ldx Shp
         dex
-        bne LateWav
-        ldy ArcQ                ; the chorus starts on the first beat, and
+        beq LatBeg
+        bit RD+WaveN
+        bvc LateWav
+        ldx RD+ScOfs            ; upside down: as far from the top as the first
+        ldy SplT+4,x            ; verse was from the bottom
+LatBeg  ldx ArcQ                ; the chorus starts on the first beat, and
         bne LateWav             ; always from the same row
-        sty Event2
-        ldy #7
+        stx Event2
         sty Note
+        ldy #7
         sty Tight
         ldy Wait
         cpy #5
@@ -5553,7 +5560,6 @@ MidMem  lda Kind,x
         rts
 MidMem0 lda #0
         rts
-MidNum  .byte 1,2,3,2           ; notes besides the lowest
 MidBits .byte 1,2,4,8,16,32,64
 
 ; can a note slide from each row to the next one up? 11 for each keyboard
@@ -5595,6 +5601,10 @@ NextNote
         clc
         adc #4
         sta Shp+1
+        sbc #0                  ; (carry is clear: the top one of them)
+        cmp Note
+        bcs *+4
+        sta Note
         jmp HandNot
 NxtAll
         lda #0                  ; the rows to choose from: Shp to Shp+1 - 1
@@ -5676,6 +5686,9 @@ HandNot lda Note
 HandGo  sta FreeRow
         jsr RandBar
         and Tight               ; 1, 3 or 7
+        bit RD+WaveN
+        bvc *+4                 ; upside down: up becomes down
+        eor #1
         tax
         lda FreeRow
         clc
@@ -5808,20 +5821,30 @@ Chord3a CHORD_SUB 3
 ; --- pick the wave for part Shp of the song: from the level's list, or by the
 ;     song's code. WaveN = 0: the first verse. A = the wave * 8 ----------
 NewWave ldx Shp
-        lda WavePl,x
-        bne WaveNth
-        lda RD+WaveN            ; first verse: 0, the others: 2
-        tay
+        lda RD+WaveN
+        and #$BF                ; not mirrored
+        ldy WavePl,x
+        bne WaveSto             ; the chorus: 1, the bridge: 3
+        tax
+        and #2
+        beq WaveFst             ; the first verse: 0
+        txa
+        and #$10
+        beq WaveTwo             ; the other ones: 2
+        txa                     ; or the same as the first, upside down
+        ora #$40
+        tax
+WaveFst txa
         ora #2
-        and #$BF
         sta WR+WaveN
-        tya
-        asl
-        bmi WaveFew
-        lsr
-        bpl WaveNth             ; always
-WaveFew lda #W_FEW
+        and #$20
+        beq WaveIdx
+        lda #W_FEW
         bne WaveSe3             ; always
+WaveTwo ldy #2
+        txa
+WaveSto sta WR+WaveN
+WaveIdx tya
 WaveNth sta Shp+1
         lda Level
         cmp #LISTED
@@ -5844,7 +5867,6 @@ WaveVer and #15
 WaveAny clc
         adc #2
         bcc WaveSet             ; always
-WaveCho .byte W_RUNS,W_FORM,W_DIAG,W_FAST
 WavePl  .byte 0,1,3
 WaveLst asl
         asl
@@ -5859,29 +5881,17 @@ WaveSe1 ldx RD+ColL
         beq WaveSe2
         tax                     ; two colours: only single blocks
         lda WaveCol,x
-; Accents in threes: in the choruses of songs with a pop, disco or house groove
-; (AccSty), from level 3 on, if they do not echo. A steady run of notes two
-; steps apart, and the ones on step 0, 6 and 12 are loud and wide
+; Accents in threes in the chorus (XStart, bank 4): a steady run of notes two steps
+; apart, and the ones on step 0, 6 and 12 are loud and wide
 WaveSe2 ldx Shp
         dex
         bne WaveSe3
-        ldx SongNo
-        cpx #2
-        bcc WaveSe3
-        ldx RD+Style
-        ldy AccSty,x
-        beq WaveSe3
         tay
-        lda RD+ColL
-        ora RD+DrumL
-        bne WaveSeN
-        lda RD+SongSd+1
-        clc
-        adc SongNo
-        lsr
-        bcs WaveSeN
+        lda RD+WaveN
+        and #8
+        beq *+4
         ldy #W_THREES
-WaveSeN tya
+        tya
 WaveSe3 asl
         asl
         asl
@@ -5921,7 +5931,6 @@ Steps   .byte 1,-1,2,-2,1,-1,3,-3
 Offs    .byte 0,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6,7,-7,8,-8,9,-9,10,-10
 OFFS    = *-Offs
 
-AccSty  .byte 1,0,1,0,0,0,0,1,0,0
 TightTab .byte 0,0,1,0,1,    3,  0, 0,  0,  0,   0,   0,    0,    0,   0,    0
 ArcTo3  ARC_TO
 SetTab  .byte 1,2,0,2
@@ -5954,26 +5963,28 @@ ChordTab
 ; part, or 0; the steps of a bar where the low part plays (as in MaskLo); 1: it
 ; plays bass notes, 0: a tune of its own
 SplT
-        .byte 5,$01,$01,1,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 5,$01,$01,1,0,0,0,0,0,0,0
-        .byte 5,$01,$01,1,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 5,$00,$3F,0,0,0,0,0,0,0,0
-        .byte 5,$01,$01,1,0,0,0,0,0,0,0
-        .byte 5,$01,$01,1,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 5,$00,$3F,0,0,0,0,0,0,0,0
-        .byte 5,$00,$3F,0,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 5,$01,$01,1,0,0,0,0,0,0,0
-        .byte 4,$01,$01,1,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
-        .byte 8,$3F,$F0,0,0,0,0,0,0,0,0
-        .byte 0,$00,$00,0,0,0,0,0,0,0,0
+        .byte 5,$01,$01,1,10,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5
+WaveCho .byte W_RUNS,W_FORM,W_DIAG,W_FAST,0,0
+        .byte 0,$00,$00,0,5
+MidNum  .byte 1,2,3,2,0,0
+        .byte 5,$01,$01,1,10,0,0,0,0,0,0
+        .byte 5,$01,$01,1,10,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5,0,0,0,0,0,0
+        .byte 5,$00,$3F,0,10,0,0,0,0,0,0
+        .byte 5,$01,$01,1,10,0,0,0,0,0,0
+        .byte 5,$01,$01,1,10,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5,0,0,0,0,0,0
+        .byte 5,$00,$3F,0,10,0,0,0,0,0,0
+        .byte 5,$00,$3F,0,10,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5,0,0,0,0,0,0
+        .byte 5,$01,$01,1,10,0,0,0,0,0,0
+        .byte 4,$01,$01,1,10,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5,0,0,0,0,0,0
+        .byte 8,$3F,$F0,0,10,0,0,0,0,0,0
+        .byte 0,$00,$00,0,5,0,0,0,0,0,0
         .byte 0,0,0,0,0,0,0,0,0,0,0
 
 ; The groove decides on which steps of a bar a block may be due, and how long
@@ -7125,6 +7136,24 @@ StDrum  sbc #5
         ldx #$40
 StDrumN txa
         sta WR+DrumL
+; Accents in threes: in the choruses of songs with a pop, disco or house groove
+; (AccSty), from level 3 on, if they do not echo (NewWave, bank 3)
+        ora RD+ColL
+        bne StAccN
+        ldy SongNo
+        cpy #2
+        bcc StAccN
+        ldx RD+Style
+        lda AccSty,x
+        beq StAccN
+        tya
+        clc
+        adc RD+SongSd+1
+        lsr
+        bcs StAccN
+        lda #8
+        sta WR+WaveN
+StAccN  lda RD+DrumL
         if RATE = 0
 ; A slow opener: with a lively groove and an odd second digit in the code, a song
 ; starts with two bars of just the beat, and few blocks. Then the bass joins (Groove,
@@ -7133,10 +7162,22 @@ StDrumN txa
         bne StOpnN
         lda SongNo
         beq StOpnN
-        lda RD+SongSd+1         ; and the first verse of some has few notes: with a
-        and #2                  ; 2, 3, 6 or 7 as the last digit (NextNote, bank 3)
+; The last digit of the code: 2, 3, 6 or 7: the first verse has few notes (NextNote,
+; bank 3). 4 to 7: the second verse has the tune of the first one upside down
+        lda RD+SongSd+1
+        and #6
+        asl
+        asl
+        asl                     ; 2 to $10, 4 to $20
+        tax
+        beq StTwo
+        and #$10
         beq *+4
-        lda #$40
+        lda #$20
+        cpx #$20
+        bcc *+4
+        ora #$10
+StTwo   ora RD+WaveN
         sta WR+WaveN
         lda RD+SongSd
         lsr
@@ -7186,6 +7227,7 @@ LevelOk sta Level
         stx Phase               ; and on the one after, the first step begins
         rts
 
+AccSty  .byte 1,0,1,0,0,0,0,1,0,0
         if RATE = 0
 ; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
 OpnSty  .byte $80,$80,$80,0,$80,0,0,$80,0,$80
