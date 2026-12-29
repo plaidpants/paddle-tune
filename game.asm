@@ -824,12 +824,7 @@ GameDone                        ; time left: start with the next picture
         jsr CallDia
         lda #$FE
         sta RowAt
-NoLook  lda EchoS
-        cmp #NONE
-        beq EchDone
-        cmp #ECHASK
-        bcc EchDone
-        jmp EchLook
+NoLook  jmp BarLok0
 EchDone lda INTIM
         cmp #6
         bcc WaitOS
@@ -844,6 +839,7 @@ WaitOS  lda INTIM
 WaitOSx
         jmp MainLoop
 
+        ds 0                 ; (keeps the code after it clear of page borders)
 ; ======================================================================
 ; Put object X (0 = player 0, 2 = missile 0, 4 = ball) at pixel A
 ; ======================================================================
@@ -1646,6 +1642,171 @@ FormTab
         .byte 124,126,128,131,133,136,138,141,143,146,148,151,154,156,159,161
         .byte 164
 
+; The end of a long note is played, too: 1 to 4 steps after its start (length $10,
+; 0, $20, $30). It has to be on a beat or halfway between two. The composer does not
+; see to that: the length is put right here in the note's first step, while its end
+; is still off the screen, when there is time (BarLook). This comes several times, with the same result. Keeps X
+BarLok0 lda Phase               ; just after the composer: long notes?
+        cmp #3
+        bcc BarLokX
+        cmp #6
+        bcs BarLokX
+        jmp BarLok1
+BarLokX lda EchoS
+        cmp #NONE
+        beq EchDonJ
+        cmp #ECHASK
+        bcc EchDonJ
+        jmp EchLook
+EchDonJ jmp EchDone
+BarLok1 lda INTIM
+        cmp #14
+        bcc BarLokJ
+        cmp #40
+        bcs BarLokJ
+        ldx #ROWS-1
+BarLook lda Dist,x
+        cmp #LEAD
+        bne BarLokN
+        lda Kind,x
+        beq BarLokN
+        and #$8F
+        cmp #K_CHO
+        beq BarLokY
+        cmp #K_BAR
+        bne BarLokN
+BarLokY lda INTIM
+        cmp #14
+        bcc BarLokJ
+        jsr BarEndO
+BarLokN dex
+        bpl BarLook
+BarLokJ jmp BarLokX
+BarEndO bit Sects               ; (not in the closing bars)
+        bpl *+3
+        rts
+        ldy RD+Style
+        lda BarTab0,y
+        sta Temp3
+        lda BeatTab,y
+        sta Temp4               ; steps in a beat
+        lda BStep               ; where does it start?
+        clc
+        adc #LEAD
+        cmp #16                 ; (the count-in has 16 steps)
+        bcc BarEn1
+        sbc #16
+        ldy BBar
+        bmi BarEn2
+        adc #16-1               ; carry is set
+BarEn1  cmp Temp3
+        bcc BarEn2
+        sbc Temp3
+BarEn2  sta Temp
+        ldy #0
+BarEn3  cmp Temp4               ; its place in the beat
+        bcc BarEn4
+        sbc Temp4
+        bcs BarEn3              ; always
+BarEn4  tay
+        lda Temp                ; the last beat: not into the next bar, which has
+        clc                     ; another chord
+        adc Temp4
+        cmp Temp3
+        tya
+        bcc *+4
+        ora #16
+        tay
+        lda Kind,x              ; a chord?
+        and #CHORD|15
+        cmp #K_BAR
+        bne BarEnCh
+        cpx #ROWS-1             ; goes on in another row after 3 steps?
+        bcs BarEn6
+        inx
+        jsr BarBnd
+        dex
+        bcs BarEnB
+BarEn6  txa
+        beq BarEn7
+        dex
+        jsr BarBnd
+        inx
+        bcs BarEnB
+BarEn7  lda Wait                ; is there time until the next note?
+        cmp #7
+        tya
+        bcc *+4
+        ora #4
+        ldy Temp4
+        cpy #4
+        beq *+4
+        ora #8
+        tay
+        lda BarEnds,y
+        .byte $2C
+BarEnB  lda Temp2
+BarEnP  sta Temp
+        lda Kind,x
+        and #$CF
+        ora Temp
+        sta Kind,x
+BarEnX  rts
+BarEnCh lda Kind,x
+        and #$30
+        cmp #$10                ; (one that joins in late and leaves early)
+        beq BarEnX
+        cpy #16
+        bcs BarEnC0
+        ldy Temp4
+        cpy #3
+        beq BarEnC3
+        cmp #0
+        beq BarEnX
+        lda #$30
+        bne BarEnP
+BarEnC3 lda #$20
+        bne BarEnP
+BarEnC0 lda #0
+        beq BarEnP
+; does a long note go on in row X? Not in the last beat of a bar: carry clear. If it
+; does, that is after 4 steps now, or 3 where that is a beat; Temp2 = the length of
+; the first part. Y = the place in the beat, + 16 in the last one
+BarBnd  lda Kind,x
+        and #15
+        cmp #K_BAR
+        bne BarBnN
+        lda Dist,x
+        cmp #LEAD+3
+        bcc BarBnX
+        cpy #16
+        bcs BarBnC
+        tya
+        lsr
+        lda #0                  ; off the beat by 1 or 3 steps: 3 more
+        sta Temp2
+        lda #LEAD+3
+        bcs BarBnS
+        ldy Temp4
+        cpy #3
+        beq BarBnS
+        ldy #$20
+        sty Temp2
+        lda #LEAD+4
+BarBnS  sta Dist,x
+        sec
+        rts
+BarBnC  lda #0
+        sta Kind,x
+BarBnN  clc
+BarBnX  rts
+; the length, by the place in the beat; the second four when there is time
+BarEnds .byte 0,$10,0,$10, $30,$20,0,$20
+        .byte $20,0,$10,0, $20,0,$30,0          ; three steps to a beat
+        .byte 0,$10,0,$10, 0,$10,0,$10          ; the last beat of a bar
+        .byte 0,$10,$10,0, 0,$10,$10,0
+BarTab0 .byte 16,16,16,12,16,16,12,16,12,16
+BeatTab .byte 4,4,4,4,4,4,3,4,3,4
 ; Can the note that was just hit echo? Is it free for 4 steps, or 3 where a
 ; phrase ends? This waits for a frame with time for it: the next one, mostly
 EchLook ldy Playing
@@ -5100,8 +5261,13 @@ EvBarD        cpy Shp                 ; not into the other part of a split keybo
         bcc EvBar00
         cpy Shp+1
         bcs EvBar00
-        lda Kind,y
-        bne EvBar00
+        tya                     ; free, and in the chord (Temp2, see Roomy)?
+        tax
+        jsr MidMem
+        beq EvBar00
+        txa
+        tay
+        ldx Note
         lda Wait                ; with 12 steps the second part is longer
         and #4                  ; (8 or 12)
         beq *+4
@@ -5113,7 +5279,8 @@ EvBarD        cpy Shp                 ; not into the other part of a split keybo
         sty Note
         lda #K_BAR
         jmp EvOne
-EvBar00 ldy Wait
+EvBar00 ldx Note
+        ldy Wait
 EvBar0  lda Temp4
         cmp #K_BAR              ; long note: 4 steps make a short one, 8 one
         bne EvOne               ; of the middle two, 12 the longest
@@ -5425,7 +5592,6 @@ FrmOne
         jsr Own
         lda Kind,x
         jmp LateOne
-KeyLo   .byte 0,$E7,$3E         ; verse, chorus, bridge
 Forms   .byte 0,1,2,3, 3,2,1,0, 0,2,1,3, 3,1,2,0
         .byte 1,0,2,3, 2,3,1,0, 1,3,2,0, 2,0,1,3
 
@@ -5918,7 +6084,6 @@ WaveVer and #15
 WaveAny clc
         adc #2
         bcc WaveSet             ; always
-WavePl  .byte 0,1,3
 WaveLst asl
         asl
         adc Shp+1
@@ -6019,8 +6184,10 @@ Progs3   .byte 0,1,2,3           ; in C: C  Am F  G
 ; plays bass notes, 0: a tune of its own; a bridge: 4, or $0F: with a darker home
 ; note, that of chord 1 (A minor in C major). The minor scales are dark as they are
 SplT
-        .byte 5,$01,$01,1,10,$0F,0,0,0,0,0
-        .byte 0,$00,$00,0,5,4,0,0,0,0,0
+        .byte 5,$01,$01,1,10,$0F
+KeyLo   .byte 0,$E7,$3E,0,0
+        .byte 0,$00,$00,0,5,4
+WavePl  .byte 0,1,3,0,0
         .byte 0,$00,$00,0,5,$0F
         if * != Progs3+44
         err
@@ -6036,7 +6203,8 @@ MidNum  .byte 1,2,3,2,0
 ChordBit .byte 1,2,4,8,0
         .byte 5,$00,$3F,0,10,4
 SetTab  .byte 1,2,0,2,0
-        .byte 5,$01,$01,1,10,$0F,0,0,0,0,0
+        .byte 5,$01,$01,1,10,$0F
+OutKind .byte K_BAR|$30,1,4,0,0
         .byte 5,$01,$01,1,10,4,0,0,0,0,0
         .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
         .byte 5,$00,$3F,0,10,4,0,0,0,0,0
@@ -6135,7 +6303,6 @@ OutRow  .byte 9,8,7,6,5,0,0,0           ; A G E D C, down
         .byte 4,6,7,6,5,0,0,0           ; A D E D C
         .byte 2,3,4,6,5,0,0,0           ; D E A D C
         .byte 4,3,0,2,1,0,0,0           ; A E A D C, low
-OutKind .byte K_BAR|$30,1,4,0           ; the last note for each ending
         echo "Bank 3 left:", STUBS-*
         BANK_ENDS $4000
 ; ======================================================================

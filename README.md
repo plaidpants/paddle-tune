@@ -268,6 +268,10 @@ with one player missile 0 shows the one before it too. With two players it is a 
 hops away with its echo is missile 0 with one player, so it goes on while a white block is out. With two players it is player 0, and a white
 block that sets out takes its place.
 
+**The end of a long note** (`BarLook`, `BarEndO`): the small block at its end plays the note once more. `BarEndO` sets the length so that this
+comes on a beat or halfway between two, and not in the next bar where that can be helped (`BarEnds`). A long note that goes on in another
+row does so after 4 steps, or 3 where that is a beat, and only in a row that fits the chord.
+
 **Wide paddle** (`WideT`, `PadWant`): it grows about 9 steps before the first chord of a wave comes into view, and goes back when the
 composer finds no room for the chord and makes it a single long note (`MidOne`). It also grows by 4 lines for each step of the multiplier.
 
