@@ -1679,14 +1679,16 @@ EchNx   dex
         bmi EchSnd
         cmp Temp4
         bcc EchNo
-EchSnd  ldy #ECHONLY
+EchSnd  lda RD+Two              ; (one player: missile 0 has)
+        beq EchHops
+EchSnd2 ldy #ECHONLY
         bne EchYes              ; always
 EchNo   ldy #NONE
         bne EchSet              ; always
 EchHops lda Kind,y              ; the block that hops takes over from the one
         and #15                 ; that flies away
         cmp #K_FLY
-        bne EchSnd
+        bne EchSnd2
         lda #0
         sta Kind,y
 EchYes  lda #2
@@ -9860,33 +9862,23 @@ HelpC5
 ; for the short note.
 XObj    lda #HIDDEN
         sta WR+M0Y
-        lda DiagD
-        cmp #$80                ; (ArcMode may be left from the last one)
-        beq ObNone
-        lda EchoS               ; a white block sets out while another one hops
-        bmi ObWhite             ; away: that one flies off straight on
-        tax
+        lda EchoS               ; does one hop away? It is missile 0, and with two
+        bmi ObWhite             ; players it is player 0, if that is free
         and #15
         cmp #ECHONLY
         beq ObWhite
-        sta FlyRow+2
-        txa
-        ora #ECHONLY
-        sta EchoS
-        and #$F0
-        clc
-        adc Sub
-        adc #HIT_X
-        sta FlyX+2
-ObWhite lda ArcMode
+        ldy RD+Two
+        beq ObEchJ
+        ldx DiagD
+        cpx #$80
+        bne ObWhite
+ObEchJ  jmp ObEcho
+ObWhite lda DiagD
+        cmp #$80                ; (ArcMode may be left from the last one)
+        beq ObArc
+        lda ArcMode
         bne ObArc
         jmp XSet
-ObNone  lda EchoS
-        bmi ObArc
-        and #15
-        cmp #ECHONLY
-        beq ObArc
-        jmp ObEcho
 ObArc   jsr XDiag
         lda DiagY
         cmp #FIELD_H
@@ -9908,7 +9900,7 @@ ObPut   sta WR+P0G
         sta WR+M0Y
         ldx BlX
         inx
-        txa
+ObM0X   txa
         sta WR+M0X
 ObX     rts
 SetEnd  lda #$80
@@ -9929,12 +9921,13 @@ ObShort lda #HIDDEN
         sta WR+P0X
         ldx FlyX2               ; one player: missile 0 has the one before it
         inx
-        beq ObSh2
-        txa
-        sta WR+M0X
+        beq ObX
+        lda RD+M0Y              ; (free?)
+        cmp #FIELD_H
+        bcc ObX
         lda RD+P0Y
         sta WR+M0Y
-ObSh2   rts
+        bne ObM0X               ; always
 
 ; an arc ball: comes in straight, then flies out and back
 XDiag   lda DiagD
@@ -10459,7 +10452,9 @@ ObEch3  sta Temp
         txa
         clc
         adc EchDx,y
-        sta DiagX
+        sta Temp5
+        ldx RD+Two              ; (two players: player 0, always 8 pixels)
+        bne *+7
         lda EchSiz,y
         sta NUSIZ0
         lda Temp
@@ -10483,16 +10478,25 @@ ObEch4  sta Temp
         jmp ObEch6
 ObEch5  clc
         adc Temp
-ObEch6  sta DiagY
+ObEch6  ldx RD+Two
+        bne ObEch7
+        sta WR+M0Y
+        ldx Temp5
+        inx
+        jsr ObM0X
+        jmp ObWhite
+ObEch7  sta DiagY
+        lda Temp5
+        sta DiagX
         jsr ObOne
         lda #NO_DIAG
         sta DiagY
         rts
 ObEchEn lda #NONE
         sta EchoS
-        jmp ObArc
+        jmp ObWhite
 EchDx   .byte HIT_X,HIT_X+2,HIT_X+4
-EchSiz  .byte $37,$35,$30       ; 8, 4 and 2 pixels wide
+EchSiz  .byte $37,$27,$17       ; missile 0: 8, 4 and 2 pixels wide
 EchHop  .byte 1,4,7,9,11,13,14,15,16,17,18,18,18,18,17,16,15,14,13,11,9,7,4,1
 RowY7   ROW_LINES
 HitBit7 .byte $10,$20,$40,$40,$40

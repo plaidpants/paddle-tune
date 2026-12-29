@@ -264,8 +264,9 @@ D dorian song its chords circle around the darker home note, that of chord 1 (A 
 leads back to the chorus. The minor scales are dark already and stay as they are. To switch it off, replace the `$0F` in `SplT` with 4.
 
 **Blocks that bounce away** (`FliAny6`, `XObj`): short notes in a quick row bounce off on their own. The newest one is always shown;
-with one player missile 0 shows the one before it too. With two players it is a paddle, so there the blocks fly off faster. When a white
-block sets out while another one hops with its echo, the hopping one flies off straight on.
+with one player missile 0 shows the one before it too. With two players it is a paddle, so there the blocks fly off faster. The block that
+hops away with its echo is missile 0 with one player, so it goes on while a white block is out. With two players it is player 0, and a white
+block that sets out takes its place.
 
 **Wide paddle** (`WideT`, `PadWant`): it grows about 9 steps before the first chord of a wave comes into view, and goes back when the
 composer finds no room for the chord and makes it a single long note (`MidOne`). It also grows by 4 lines for each step of the multiplier.
