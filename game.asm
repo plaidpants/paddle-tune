@@ -60,6 +60,7 @@ WALL_H    = 4
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
 LEVELS    = 24          ; difficulty stops rising after this many
+VERSION   = 47          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -201,7 +202,9 @@ WaveN     = ScOfs+6     ; bit 1: the first verse has begun; what this song has (
                         ; bank 4): 7: it opens with just the beat, 6: this verse is
                         ; mirrored, 5: verses with three or four notes, 4: a mirrored
                         ; second verse, 3: accents in threes
-StartLv   = ScOfs+7     ; level to start at, set with SELECT
+StartLv   = ScOfs+7     ; level to start at, set with SELECT. Bits 5 to 7 are for the
+                        ; signature (XSign): 0, or after a code was entered 1 and
+                        ; the number of songs since, 7 at most
 Arp       = ScOfs+8     ; middle row of the chord being played, or NONE
 ArpI      = ScOfs+9
 WideT     = ScOfs+10    ; steps for which the paddle stays wide
@@ -3563,6 +3566,27 @@ SpTop   sta WSYNC
         clc
         jmp SpLine
 
+; The signature: which of the five bits (Dist, by picture row) this line takes to
+; the next one. Two lines for each bit, see XSign in bank 4
+SpBit
+.L      set 0
+        repeat SP_LINES
+        if .L < 55
+.M      set .L%11
+        else
+        if .L < 69
+.M      set 10
+        else
+.M      set (.L-69)%11
+        endif
+        endif
+        if .M = 10
+        .byte 0
+        else
+        .byte 1<<(.M/2)
+        endif
+.L      set .L+1
+        repend
         align 256
 SpLine  sta WSYNC
         sta COLUPF
@@ -3572,18 +3596,18 @@ SpLine  sta WSYNC
         sta PF1
         lda RD+22,x
         sta PF2
-        nop
-        nop
+        lda SpBit,y             ; carry: a bit of the signature
+        and Dist,x
+        cmp #1
         lda RD+33,x             ; right half
         sta PF0
         lda RD+44,x
         sta PF1
-        nop
         lda RD+55,x
         sta PF2
         ldx SpRows,y
         tya
-        adc Frame               ; rainbow rolls; carry is clear here
+        adc Frame               ; rainbow rolls, one line on if the carry is set
         ora #$04
         iny
         cpy #SP_LINES
@@ -7067,6 +7091,7 @@ SplGo
         lda #125
         sta Timer
         lda RD+StartLv
+        and #$1F
         clc
         adc #1
         cmp #STARTS
@@ -7146,6 +7171,9 @@ InGo
         endif
         lda RD+StartLv
         if RATE = 0
+        and #$1F
+        sta WR+StartLv
+        tax                     ; (the flags)
         bne InGoLv
         bit RD+Comp             ; a demo: levels 1, 5 and 9, the next time 2, 6
         bpl InGoLv              ; and 10, 3, 7 and 11, or 4, 8 and 12. Both for
@@ -7257,7 +7285,73 @@ SfNoP
         sta Timer
         lda #S_FINAL
         sta Playing
+; The signature: a picture of this screen tells which songs were played. The
+; rainbow carries it, whatever frame it is: a 1 moves two lines on by one
+; colour each. tester/signature.py reads it. Five bytes, four bits in each row
+; of the picture, and a sum of them in the fifth bits: the code of the last
+; song (2), its level - 1 (bit 7: two players), StartLv, and VERSION (bit 7: a
+; score each).
+XSign
+        if RATE = 0
+        lda RD+SongSd
+        sta Kind
+        lda RD+SongSd+1
+        sta Kind+1
+        lda RD+Two
+        cmp #1
+        lda SongNo
+        bcc *+4
+        ora #$80
+        sta Kind+2
+        lda RD+StartLv
+        sta Kind+3
+        lda RD+Two
+        and #$80
+        ora #VERSION
+        sta Kind+4
+        ldx #4
+        lda #$5A
+SignSum asl
+        adc #0
+        eor Kind,x
+        clc
+        adc #$1D
+        dex
+        bpl SignSum
+        sta Temp
+        ldx #4
+        ldy #ROWS-1
+SignLp  lda Kind,x
+        jsr SignRow
+        lda Kind,x
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr SignRow
+        lda #0
+        sta Kind,x
+        dex
+        bpl SignLp
         rts
+SignRow and #15
+        lsr Temp
+        bcc *+4
+        ora #16
+        sta Dist,y
+        dey
+        cpy #5                  ; (the empty row)
+        bne *+3
+        dey
+        rts
+        else
+        ldx #ROWS-1
+        lda #0
+SignLp  sta Dist,x
+        dex
+        bpl SignLp
+        rts
+        endif
 
         if RATE = 0
 SfPTab  .byte $E4,$AC,$E4,$84,$8E,0,$EE,$A2,$EE,$88,$8E
@@ -8850,7 +8944,11 @@ SgTwo   sta WR+Two
 SgScore sta Score,x
         dex
         bpl SgScore
-SgGo    ldx SongNo
+SgGo    lda RD+StartLv
+        and #$1F
+        ora #$20
+        sta WR+StartLv
+        ldx SongNo
         cpx #99                 ; there is no level 0
         bcc *+4
         ldx #0
@@ -9286,7 +9384,14 @@ XSeed   lda RD+Comp
         cld
         sta WR+SongSd
         jmp SeedSet
-SeedNxt clc                     ; the next level: the last two digits stay, so
+SeedNxt lda RD+StartLv          ; count the songs after a code, see XSign
+        cmp #$20
+        bcc SeedNx0
+        cmp #$E0
+        bcs SeedNx0
+        adc #$20
+        sta WR+StartLv
+SeedNx0 clc                     ; the next level: the last two digits stay, so
         ldx SongNo              ; that scale and groove change every time
         cpx #99
         sed
@@ -9926,6 +10031,57 @@ HelpC0
         .byte $EE,$A2,$EE,$88,$8E
         .byte $EE,$8A,$CE,$8A,$8E
         .byte $EE,$82,$C2,$82,$82
+; (The code of XObj goes on here, where the tables leave a gap.)
+; A short note bounces off while white blocks are out. One player: missile 0 has
+; it, and in one frame of four the one before it. If the missile is taken by a
+; third white block or by one that hops, they take turns, frame by frame; with
+; two players it takes turns with the white ones. This is the only flicker in
+; the game, and it is rare.
+ObFly   lda RD+Two
+        bne ObFlyTw
+        lda Frame
+        lsr
+        bcs ObFlyOd
+        lda RD+M0Y              ; missile 0 is free?
+        cmp #FIELD_H
+        bcs ObFlyNw
+ObFlyX  rts
+ObFlyOd lsr
+        bcc ObFlyNw
+        ldy FlyX2
+        cpy #NONE
+        bne ObFlyM0
+ObFlyNw ldy BlX
+ObFlyM0 lda #$37                ; (the one that hops can be smaller)
+        sta NUSIZ0
+        lda RowY7,x
+        sta WR+M0Y
+        iny
+        tya
+        sta WR+M0X
+        rts
+ObFlyTw lda Frame
+        lsr
+        bcc ObFlyX
+        lda RowY7,x
+        sta WR+P0Y
+        ldx BlX
+ObP0    dex
+        txa
+        sta WR+P0X
+        lda #P_ONE
+        sta WR+P0G
+        rts
+; Two players, and one block hops: it is player 0, in turns with whatever else
+; needs that
+ObTwo   jsr ObWhite
+        lda RD+P0Y
+        cmp #FIELD_H
+        bcs ObTwoE
+        lda Frame
+        lsr
+        bcc ObFlyX
+ObTwoE  jmp ObEcho
         align 256
 HelpC1
         .byte $CE,$A8,$AE,$A2,$AE
@@ -10093,9 +10249,7 @@ XObj    lda #HIDDEN
         beq ObWhite
         ldy RD+Two
         beq ObEchJ
-        ldx DiagD
-        cpx #$80
-        bne ObWhite
+        jmp ObTwo
 ObEchJ  jmp ObEcho
 ObWhite lda DiagD
         cmp #$80                ; (ArcMode may be left from the last one)
@@ -10115,15 +10269,9 @@ ObPut   sta WR+P0G
         sta WR+P0X
         lda DiagY
         sta WR+P0Y
-        lda RD+M0Y              ; missile 0 is free?
-        cmp #FIELD_H
-        bcc ObX
         ldx BlRow
         bmi ObX
-        lda RowY7,x
-        sta WR+M0Y
-        ldx BlX
-        inx
+        jmp ObFly
 ObM0X   txa
         sta WR+M0X
 ObX     rts
@@ -10148,8 +10296,13 @@ ObShort lda #HIDDEN
         beq ObX
         lda RD+M0Y              ; (free?)
         cmp #FIELD_H
+        bcs ObShOld
+        lda Frame               ; (no: they take turns)
+        lsr
         bcc ObX
-        lda RD+P0Y
+        lda #$37
+        sta NUSIZ0
+ObShOld lda RD+P0Y
         sta WR+M0Y
         bne ObM0X               ; always
 
@@ -10709,13 +10862,9 @@ ObEch6  ldx RD+Two
         inx
         jsr ObM0X
         jmp ObWhite
-ObEch7  sta DiagY
-        lda Temp5
-        sta DiagX
-        jsr ObOne
-        lda #NO_DIAG
-        sta DiagY
-        rts
+ObEch7  sta WR+P0Y
+        ldx Temp5
+        jmp ObP0
 ObEchEn lda #NONE
         sta EchoS
         jmp ObWhite

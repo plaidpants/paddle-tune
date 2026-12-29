@@ -272,6 +272,13 @@ block that sets out takes its place.
 fades fast (`PLUCK`), then a soft rest that rings. So a set of low notes does not run together. The bass gets half as loud under it.
 `Dec0` is negative while the silent frame lasts. Long notes and clipped ones are left alone (`PlayOn`).
 
+**Signature** (`XSign` in bank 4, `SpBit` in bank 2): the rainbow of the final score holds the last song's code, the level the game started
+at, the number of players and `VERSION`. A 1 moves two lines of the rainbow on by one color. `python3 tester/signature.py picture.png` reads it
+from a screenshot (needs Pillow) and lists the songs. Count `VERSION` up with each version.
+
+**When the sprites run out** (`ObFly`, `ObTwo` in bank 7): a note that bounces off, or an echo block that hops, takes turns with the white
+blocks, frame by frame. One player: only with a set of three diagonal blocks, or for the older one of two notes.
+
 **The end of a long note** (`BarLook`, `BarEndO`): the small block at its end plays the note once more. `BarEndO` sets the length so that this
 comes on a beat or halfway between two, and not in the next bar where that can be helped (`BarEnds`). A long note that goes on in another
 row does so after 4 steps, or 3 where that is a beat, and only in a row that fits the chord.
