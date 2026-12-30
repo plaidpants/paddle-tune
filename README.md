@@ -5,6 +5,8 @@
 A paddle music game for the Atari 2600, inspired by Bit.Trip Beat. Blocks fly in from the right, and every
 one you hit plays a note. The game composes a new song each time and launches the blocks to land on the beat.
 
+[How the music machine works](docs/README.md) explains how a song is made from its code: scales, chords, beats, blocks and levels.
+
 | | |
 |---|---|
 | ![Title screen, with the slow motion power picked](screenshots/title.png) | ![One player](screenshots/one-player.png) |
