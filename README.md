@@ -193,13 +193,16 @@ the start of the next one. On a split keyboard the tune changes between the two 
 the split (`HandL2`, `HandR`).
 
 **Lost:** when the life bar is empty, the screen turns dark red and all rows light up from the top down, each with its note. Then comes the final score.
-Eight misses in a row empty a full bar; in the fast parts of the late levels that takes little more than a second.
+A miss costs 2 of the 16 units of a full bar, from level 21 on 3. Right after another miss (within `BURST` = 32 frames, half a second) it costs
+only 1, so that one fast group of notes cannot empty a full bar. With a score each this holds as long as that player has hit nothing in between.
 
 **Reward songs:** after levels 20, 50 and 99 the picture fades to black, and after a pause the game plays a song by itself, about 3 minutes
 long and with far too many notes to play. Each of the three has its own verse, chorus and bridge, quiet parts, build-ups with a drum roll and a
 last run up to the top. The third is faster (150 beats a minute, the others 112). Every note sends blocks from the middle of its row to both
 sides, in the bridge from the sides to the middle, and each part has other colors. Then it fades to black, and the game goes on. A paddle button ends it early.
 Level 99 comes again and again, with its song after each time.
+The songs are a little different each time: the tune, the chords and the drums stay, but the runs around the tune, the notes that answer it in some
+parts and the order of the colors change (`Rand`, set in `ShSet` from the frame counter; `ShRun`).
 To hear one at once: on the title hold SELECT (F1) and press RESET (F2). SELECT moves the level on by one each time,
 and the level it shows picks the song: 2 is the one of level 20, 3 of level 50, 4 of level 99.
 How it works: `ShSet` (bank 4) starts it, then `ShowOn` (bank 1) calls four parts in every frame: `ShFrame` (bank 6: the blocks

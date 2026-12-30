@@ -57,6 +57,8 @@ ROWS      = 11
 ROW_H     = 16
 FIELD_H   = ROWS*ROW_H  ; 176
 WALL_H    = 4
+BURST     = 32          ; a miss so few frames after the last one costs only 1
+REDWALL   = 6           ; for so many of them the walls are red
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
         if RATE = 0 && AUTOPLAY = 0
@@ -68,7 +70,7 @@ REW_1     = 20
 REW_2     = 50
 REW_3     = 99
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 56          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 57          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -559,10 +561,10 @@ ShSeq2  lda ShStp               ; the end: once up through the chord
         ldx ShBar
         cpx #SHEND
         bcs ShSeq3
-        txa                     ; one of the patterns
+        txa                     ; one of the patterns, others each time
         lsr
         lsr
-        eor ShN
+        eor Rand
         asl
         asl
         asl
@@ -572,10 +574,7 @@ ShSeq2  lda ShStp               ; the end: once up through the chord
         lda ShStp
         and #15
         ora Temp
-        jsr ShPair
-        lsr
-        lsr
-        lsr
+        jsr ShRun
 ShSeq3  and #7
         sta ShAr
         ora ShCh
@@ -656,8 +655,8 @@ ShSetB  cmp #2                  ; how long is the song?
         sta ShBar
         lda #<-32
         sta ShStp
-        lda #0                  ; not minus
-        sta ShBr
+        lsr ShBr                ; not minus
+        stx Rand+1
         rts
         endif
         endif
@@ -2228,6 +2227,7 @@ ReadInput
         if REWARD
         lsr                     ; RESET with SELECT held down: listen to one,
         bcs RstNew              ; by the level that is set
+        inc Rand
         ldy #22
         jsr CallX
         jsr ShowOn
@@ -3198,22 +3198,22 @@ MisCnt  lda #0
         ldx RD+Two              ; each on their own: VSettle does the rest
         bmi MisCntX
         sta Streak
-        lda #1
-        sta Mult
-        lda #6
-        sta FlashM
+        ldy #1
+        sty Mult
         inc Misses
-        lda Level               ; a miss costs 2, from level 21 on 3
+        lda FlashM              ; right after another miss: costs 1
+        bne MisBrst
+        iny
+        lda Level               ; else 2, from level 21 on 3
         cmp #STARTS
-        lda Meter
-        bcs MisHard
-        sbc #2-1                ; carry is clear
-        bcs MisLive
-        bcc GameOver
-MisHard sbc #3
-        bcc GameOver
-MisLive
-        sta Meter
+        bcc MisBrst
+        iny
+MisBrst lda #BURST
+        sta FlashM
+MisCost dec Meter
+        bmi GameOver
+        dey
+        bne MisCost
 MisCntX rts
 
 GameOver
@@ -4504,6 +4504,8 @@ ColWal  ldx #COL_PAD
 NoFlH   lda FlashM
         beq NoFlM
         dec FlashM
+        cmp #BURST-REDWALL+1
+        bcc NoFlM
         lda #COL_MISS           ; a miss: red walls for a moment
         sta WallCol
         ldy Playing             ; lost: all of it dark red
@@ -4761,6 +4763,8 @@ VSetNo  dex
         bpl VSetLp
         lda Temp3
         beq VSetX
+        lda #BURST-REDWALL      ; (no red walls here)
+        sta FlashM
         inc Misses
 VSetX   rts
 ; lines between the paddle of player X and row Y, 0 if they touch
@@ -4787,21 +4791,26 @@ GapX    rts
 RowY2   ROW_LINES
 VBit    .byte 1,2
 
-VPay    lda #1
-        sta Temp3
-        sta Mult,x
-        lda #0
-        sta Streak,x
-        ldy #2                  ; from level 21 on 3
+VPay    ldy #1
+        sty Temp3
+        sty Mult,x
+        lda Streak,x            ; right after another miss: costs 1
+        bne VPay1
+        lda FlashM
+        bne VPay2
+VPay1   iny                     ; else 2, from level 21 on 3
         lda Level
         cmp #STARTS
         bcc VPay2
         iny
-VPay2   sty Temp
-        lda Meter,x
-        sec
-        sbc Temp
-        bcs VPayOk
+VPay2   lda #0
+        sta Streak,x
+VPayLp  dec Meter,x
+        bmi VPayOut
+        dey
+        bne VPayLp
+        rts
+VPayOut
         lda RD+Alive            ; out for the rest of this song
         eor VBit,x
         sta WR+Alive
@@ -4817,7 +4826,7 @@ VPayOu2 sta WR+ColR,y
         bpl VPayOu2
 VPayOu3
         lda #LOST
-VPayOk  sta Meter,x
+        sta Meter,x
         rts
 
 CODETIME = 110                  ; frames for the code on the card between songs
@@ -6689,7 +6698,14 @@ ShPlay  tya
         lsr
         lsr
         tax
-        lda ShTex,x
+        cpx #1                  ; the tune's echo: in some parts a note of the
+        bne ShTune2             ; chord answers it
+        lda ShBar
+        and Rand
+        and #%00001100
+        beq ShTune2
+        ldx #7
+ShTune2 lda ShTex,x
         and ShBit,y
         beq ShDrum
         cmp #16
@@ -7798,7 +7814,7 @@ XOver   jsr ClearX
         sta Playing
         lda #ROWS*8+7
         sta Timer
-        lda #ROWS*8+7           ; (red walls)
+        lda #ROWS*8+7+BURST     ; (red walls)
         sta FlashM
         lda #0
         sta SpTune              ; picks the tune of the final score
@@ -8375,19 +8391,20 @@ ShRow   sta WSYNC               ; two dark lines between the rows
         sty PF0                 ; (Y = 0)
         sty PF1
         sty PF2
+        txa                     ; the colours roll through the rows
+        asl
+        asl
         jmp ShRow2
         ds LowTab+128-*,1
         ds 64,0
-ShRow2  txa                     ; the colours roll through the rows
-        asl
-        asl
-        asl
+ShRow2  asl
         asl
         sta Temp
         lda Frame
         asl
         adc Temp
-        eor ShTx                ; (each part has other colours)
+        eor ShTx                ; (each part has other colours, and each song)
+        eor Rand+1
         and #$F0
         sta Temp
         lda ShGlow,x
@@ -8585,8 +8602,8 @@ ShClr2  sta Dist,x
         stx ShFr                ; -1
         lda #15
         sta ShFade
-        lda #1
-        sta ShDc
+        inc ShDc                ; 1
+        ldx Frame               ; another version each time
         pla
         sta ShN
         jmp ShSetB
@@ -9071,6 +9088,14 @@ ShPair   lsr                     ; number A of those at 120, * 8
         lsr
         and #$38
 ShSeqX  rts
+ShRun   jsr ShPair              ; in half of the songs, upside down
+        lsr
+        lsr
+        lsr
+        bit Rand+1
+        bpl *+4
+        eor #7
+        rts
         endif
         echo "Bank 5 left:", STUBS5-*
         BANK_ENDS 5
