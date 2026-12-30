@@ -69,8 +69,10 @@ REWARD    = 0
 REW_1     = 20
 REW_2     = 50
 REW_3     = 99
-LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 57          ; goes into the signature on the final score, see XSign: count it up
+LEVELS    = 24          ; steps of difficulty: the first 10 levels one each, the
+                        ; others spread out up to level 75, see LevFrom
+COSTLY    = 22          ; from this step on (level 51) a miss costs 3
+VERSION   = 58          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -2278,7 +2280,7 @@ InDem   lda Playing             ; the demo: one song with its bonus notes, or
 InDemB  lda Temp3
         beq ReadPadJ
 InDemX  jsr NewGame
-        jmp ReadPad
+ReadPadJ jmp ReadPad
 InSong  ldy #2                  ; bank 6 has the song's code
         jsr CallM
         tax
@@ -2304,8 +2306,7 @@ InFinal lda SWCHB
         lda Timer
         cmp #225
         bcs ReadPadJ
-        jsr NewGame
-ReadPadJ jmp ReadPad
+        jmp InDemX
         else
         ldy #2                  ; bank 6 knows what to do
         jsr CallM
@@ -2329,7 +2330,11 @@ InTitle ldy #12                 ; bank 4 looks at the switches
         sta SpT
         jmp ReadPad
         endif
-        jmp StartSong           ; enough work for this frame
+        if RATE
+        jmp StartSong
+        else
+        bpl InGo1               ; always; enough work for this frame
+        endif
 ReadPad lda RD+Two              ; bank 6 moves the paddles. With two scores
         bpl ReadPd              ; bank 0 sees to it during a song
         lda Playing
@@ -2674,7 +2679,7 @@ AdvEnd  rts
 
 ; steps that the block in row X takes at the paddle
 Steps4  lda Kind,x              ; a split block: 1, the double width one 2
-        asl
+Steps4b asl
         lda #1
         adc #0
 Step4X  rts
@@ -2759,10 +2764,7 @@ Owner   lda RD+ColL
         beq OwnerAn
         lda Kind,x
         asl
-        asl                     ; OWN2
-        lda #1
-        adc #0
-        rts
+        jmp Steps4b             ; (OWN2)
 OwnerAn lda #0
 OwnerX  rts
 ; does a paddle Temp4 lines high, with its top at line A, touch the ball in
@@ -3090,7 +3092,7 @@ VClose  lda RD+VKind
         bpl VCloseN             ; step
         lda Dist,x
         bne VCloseN
-        sta WR+VKind
+VStoreK sta WR+VKind
         rts
 VCloseN lda #K_SPLIT
 VCloseM sta Pend
@@ -3119,8 +3121,7 @@ VAwayO  ora RD+VStep
         sta WR+VStep
 VAwayB  jsr Miss
 VAwayC  lda #0
-        sta WR+VKind
-        rts
+        jmp VStoreK
 VClosed ora RD+VGot
         sta WR+VGot
         jmp VAwayC
@@ -3204,8 +3205,8 @@ MisCnt  lda #0
         lda FlashM              ; right after another miss: costs 1
         bne MisBrst
         iny
-        lda Level               ; else 2, from level 21 on 3
-        cmp #STARTS
+        lda Level               ; else 2, from level 51 on 3
+        cmp #COSTLY
         bcc MisBrst
         iny
 MisBrst lda #BURST
@@ -3221,9 +3222,7 @@ GameOver
         jsr CallX
         ldx #0                  ; one long low note
         jsr PlayOn
-        lda #1
-        sta Dec0
-        rts
+        jmp BkRing
 
 ; For notes that get their own Dec0: undo the gap before a low one, see VShape
 PlayOn  jsr PlayNote
@@ -3510,10 +3509,14 @@ SndBack ldx Drum1
 SndFull and #$0F                ; softer than the notes you hit, see LoudV:
         sta Temp                ; $00 three quarters, $40 half, $80 three
         lsr                     ; eighths, $C0 a quarter
-        bit RD+GrvNow
+        bit RD+DrumL            ; when you miss notes: a quarter, until you hit
+        bvs SndLoud             ; four in a row. Not on the drum levels, where
+        bit RD+MisAt            ; you may have to listen to it
+        bmi SndQuar
+SndLoud bit RD+GrvNow
         bvc SndMed
         bpl SndSoft
-        lsr
+SndQuar lsr
         bpl SndSoft             ; always
 SndMed  bmi *+4
         lda Temp
@@ -4798,9 +4801,9 @@ VPay    ldy #1
         bne VPay1
         lda FlashM
         bne VPay2
-VPay1   iny                     ; else 2, from level 21 on 3
+VPay1   iny                     ; else 2, from level 51 on 3
         lda Level
-        cmp #STARTS
+        cmp #COSTLY
         bcc VPay2
         iny
 VPay2   lda #0
@@ -8101,12 +8104,17 @@ StTwo   ora RD+WaveN
 StOpnN
         endif
         lda SongNo
-        cmp #LEVELS
-        bcc LevelOk
-        lda #LEVELS-1
-LevelOk sta Level
         tax
-        lda SectTab,x
+        cmp #10
+        bcc LevelOk
+        ldx #9
+LevelLp inx
+        cmp LevFrom-10,x
+        bcs LevelLp
+LevelOk stx Level
+        cpx #6                  ; how long: 2 or 3 sections
+        lda #2
+        adc #0
         sta Sects
         lda TempoTab,x
         ldy RD+Style
@@ -8144,9 +8152,9 @@ AccSty  .byte 1,0,1,0,0,0,0,1,0,0
 ; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
 OpnSty  .byte $80,$80,$80,0,$80,0,0,$80,0,$80
         endif
-SectTab .byte 2,2,2,2,2,2,3,3,3,3
-        .byte 3,3,3,3,3,3,3,3,3,3,3,3,3,3
 StyTmp4 .byte 0,0,0,0,1,0,1,-1,2,1 ; as StyTmp
+; the levels (from 0) where step 11 of the difficulty begins, 12, 13 ...
+LevFrom .byte 11,13,15,17,20,22,25,29,33,38,44,50,74,255
 TempoTab .byte 45,44,43,42,41,40,39,38,37,36   ; frames per beat
         .byte 35,34,34,33,33,32,32,31,31,30,29,28,28,28
 ; The rest of PlayNote: how loud the note in row X is, and does it slide into
@@ -10580,7 +10588,8 @@ GrvOne1 sta Temp2
         cpx #7*4+3
         bne GrvOne2
         ldx #6*4+3
-GrvOne2 stx Temp4
+GrvOne2 txa
+        jmp GrvDuck
 GrvOneX rts
 GrvOneN jmp GrvMove
 ; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
@@ -10592,7 +10601,14 @@ GrvLoud sta Temp2
         bit RD+GrvNow
         bpl *+4
         lda #5*4+3
-        sta Temp4
+GrvDuck bit RD+MisAt            ; much softer when you miss notes (SndFull,
+        bpl GrvDuc2             ; bank 1), and a little louder again after two hits
+        lda #3*4+3
+        ldx Streak
+        cpx #2
+        bcc GrvDuc2
+        lda #5*4+3
+GrvDuc2 sta Temp4
         rts
         if RATE = 0
 ; Before the paddles move: with a shield, go on with the real height

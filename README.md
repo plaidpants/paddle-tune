@@ -116,7 +116,7 @@ A ball you hit bounces off the paddle and flies away to the right.
 multiplier, which also changes the wall colour and fills out the backing track.
 A miss resets it.
 
-**Paddle:** 44 lines high on level 1, 32 on level 10, 22 on level 20, 14 from level 24. Every step of the
+**Paddle:** 44 lines high on level 1, 32 on level 10, 27 on level 20, 23 on level 30, 20 on level 40, 18 on level 50, 14 from level 75. Every step of the
 multiplier adds 4 lines; a miss takes them away.
 
 **Two players, a score each:** player 1 (white) has the top score and
@@ -168,7 +168,7 @@ To try it at once: on the title press SELECT (F1) four times (level 5), then the
 **The computer partner** goes for the next note, and for the other one of a pair, but
 sometimes its mind wanders and it misses. Its score does not count as a high score.
 
-**Energy:** the length of the walls. A miss turns the walls red for a moment (not with a score each) and costs 2 of 16 (3 from level 21 on), a hit gives 1 back.
+**Energy:** the length of the walls. A miss turns the walls red for a moment (not with a score each) and costs 2 of 16 (3 from level 51 on), a hit gives 1 back.
 At the last bit in the middle the next miss ends the game: the bar goes empty, and the final score screen follows; its top line
 shows the high score (red) and the level you reached (blue). Press the button (click) to go on, or SELECT (F1)
 to hear a song again (see Song codes).
@@ -181,7 +181,8 @@ only slightly, one small step per beat, where a new section starts, and never
 during a long note or a bouncing arc (`Drift`, `WaveTmp`). In the graph every row that
 lights up plays its own note and is worth 10 points; each miss leaves one row dark, and a perfect song
 earns 100 more. Levels get
-harder up to level 24. The aim: ordinary players reach level 10, experienced ones
+harder up to level 75: the first 10 levels one step each (`Level`), then 13 more steps, further and further
+apart (`LevFrom`). Each step makes the paddle smaller (`PadTab`) and most make the song faster (`TempoTab`). The aim: ordinary players reach level 10, experienced ones
 level 20. Energy is full again at the start of each level.
 
 The closing melody (`OutRow`) is five different rows that walk to the key note, because a row
@@ -193,7 +194,7 @@ the start of the next one. On a split keyboard the tune changes between the two 
 the split (`HandL2`, `HandR`).
 
 **Lost:** when the life bar is empty, the screen turns dark red and all rows light up from the top down, each with its note. Then comes the final score.
-A miss costs 2 of the 16 units of a full bar, from level 21 on 3. Right after another miss (within `BURST` = 32 frames, half a second) it costs
+A miss costs 2 of the 16 units of a full bar, from level 51 on 3 (`COSTLY`). Right after another miss (within `BURST` = 32 frames, half a second) it costs
 only 1, so that one fast group of notes cannot empty a full bar. With a score each this holds as long as that player has hit nothing in between.
 
 **Reward songs:** after levels 20, 50 and 99 the picture fades to black, and after a pause the game plays a song by itself, about 3 minutes
@@ -213,7 +214,9 @@ fourth bar (bits 0, 2 and 3). `MaskOn` has the form of the songs, the chords and
 `REW_1` to `REW_3` are the levels. The demo ROMs do not have them. `ScEnd` (bank 2) fades the last picture.
 
 **A little help:** on levels 1 to 11, two misses in a row slow the whole song down, blocks and music
-together, by one small step per beat, until you have hit four in a row. At most 13% on level 1,
+together, by one small step per beat, until you have hit four in a row. On every level the backing gets
+much softer at the same moment, so that you hear your own notes: the drums to a quarter (`SndFull`), the bass to less than half,
+and after two hits part of the way back (`GrvDuck`). Not the drums of the drum levels, because there you may have to listen to them. At most 13% on level 1,
 9% on level 5 and 3% on level 10 (`DrfMiss`). With two players only blocks that nobody catches count.
 
 **Form:** a song is a verse and a chorus, four bars each, played twice; from level 7 on three
@@ -383,6 +386,14 @@ The high score lasts until the console is switched off.
 ## Other files
 - `tester/ui.py` and `tester/uir.py` press buttons at given frames, to test the title, code and score screens
   and the music test ROM.
+- `tester/fast/` plays many one-player songs quickly, to measure how hard the levels are. `fs.c` is the simulator, `tab.py`
+  prints how many songs three kinds of player pass on each level, and `chain.py` how far they get. In `tester/fast/`:
+
+      gcc -O2 -o fs fs.c -lm
+      mkdir -p rom && dasm ../../game.asm -f3 -I../../vcs -orom/k0.bin -srom/k0.sym
+      python3 tab.py rom 20 1,10,20,30
+      python3 chain.py rom 10 1 ord,exp
+
 - `tester/xbank.py` lists code that may refer to a label in another bank; some hits are harmless.
 - `sound-test/` is a listening test for the drum kit, with recordings.
 - Earlier versions are in the git history, one commit per version.
