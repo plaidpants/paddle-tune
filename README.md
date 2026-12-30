@@ -9,7 +9,7 @@ one you hit plays a note. The game composes a new song each time and launches th
 
 | | |
 |---|---|
-| ![Title screen, with the slow motion power picked](screenshots/title.png) | ![One player](screenshots/one-player.png) |
+| ![Title screen](screenshots/title.png) | ![One player](screenshots/one-player.png) |
 | ![Bending block](screenshots/bending-block.png) | ![Quick notes](screenshots/quick-notes.png) |
 | ![Two players, a score each](screenshots/two-players.png) | ![Two-color level](screenshots/two-colors.png) |
 
@@ -22,11 +22,10 @@ are never more than two players. In Stella, open `game.bin`; it detects the padd
 |---|---|---|
 | Start, one player | first paddle's button | click or Space |
 | Start, two players | second paddle's button | 4 key |
-| During a song: use your power | your paddle's button | click or Space; player 2: 4 key |
+| During a song: force shield | your paddle's button | click or Space; player 2: 4 key |
 | During a two-player game: take over from the computer | second paddle's button | 4 key |
 | Give player 2 back to the computer | SELECT | F1 |
 | Level to start at, 1 to 20 (on the title) | SELECT | F1 |
-| What the button does: shield, wide paddle, slow motion or random (on the title) | RESET | F2 |
 | Back to the title | RESET | F2 |
 | Two players, a score each (versus) | TV TYPE on COLOR | F3 |
 | Two players, one score (team) | TV TYPE on B/W | F4 |
@@ -57,16 +56,9 @@ a paddle button (click) leaves it. SELECT also works in the first seconds of the
 |---|---|
 | ![Help page for the console](screenshots/help-console.png) | ![Help page for Stella](screenshots/help-stella.png) |
 
-**Button powers:** RESET (F2) on the title screen picks what your paddle's button does during a song: SHIELD, WIDE, SLOW or RANDOM.
-The name appears above the title, and again while the beat counts you in. RANDOM gives you another power for each song. Both players have the same one.
-
-- **Wide paddle** (3 of 16 energy): about four beats with a paddle more than half as high again. Blocks you catch count as usual.
-- **Slow motion** (4 of 16 energy): the whole song slows down for about four beats, then comes back to speed over a few more. One player can start it for both.
-- **Shield** (4 of 16 energy), see below.
-
 **Force shield:** press your paddle's button during a song. For about two beats a sparkling line runs from top to bottom, and every
 block that arrives bounces off and plays its note, in both colors. It costs a quarter of a full energy bar, and what it catches gives no
-points and no energy. With too little energy, or while the beat counts you in, nothing happens. In a team game both players' shields use the shared energy. In its
+points and no energy. With two players a press waits for a quiet frame of the step. With too little energy, or while the beat counts you in, nothing happens. In a team game both players' shields use the shared energy. In its
 last beat the line gets darker and flashes, so you can see it end.
 
 ![Force shield](screenshots/force-shield.png)
@@ -175,7 +167,7 @@ To try it at once: on the title press SELECT (F1) four times (level 5), then the
 **The computer partner** goes for the next note, and for the other one of a pair, but
 sometimes its mind wanders and it misses. Its score does not count as a high score.
 
-**Energy:** the length of the walls. A miss costs 2 of 16 (3 from level 21 on), a hit gives 1 back.
+**Energy:** the length of the walls. A miss turns the walls red for a moment (not with a score each) and costs 2 of 16 (3 from level 21 on), a hit gives 1 back.
 At the last bit in the middle the next miss ends the game: the bar goes empty, and the final score screen follows; its top line
 shows the high score (red) and the level you reached (blue). Press the button (click) to go on, or SELECT (F1)
 to hear a song again (see Song codes).
@@ -272,16 +264,16 @@ The rules come from counting the staccato dots in the first violin part (or righ
 Beethoven: 12 of 100 notes in the middle movement, in 25 of 100 bars, mostly in groups of 1 to 3, nearly always followed by a
 longer note, a slur or a rest, on short notes and hardly ever on long ones. Repeated notes get no more of them than others. `STACC` is how fast they fade.
 
-**Echo** (`LenEcho` in `XNote`, `EchLook`, `EchoVol` in `Groove`, `ObEcho`): in the verses of half of the songs (the last digit of the
-code plus the level minus 1 is odd), a note with a gap after it comes back 3 steps later at a quarter to half of its loudness, and
+**Echo** (`LenEcho` in `XNote`, `EchLook`, `EchoVol` in `Groove`, `ObEcho`): in the verses of half of the songs (the first digit after
+the level is 5 to 9, with any scale; to try it: 075040, 096120), a note with a gap after it comes back 3 steps later at a quarter to half of its loudness, and
 once more, softer still, after 6. A new hit ends it. Its block hops away in the color of its row, lower and narrower
 with each hop, and lands when the echo sounds. A diagonal block echoes without the hops. To switch it off, put
 `jmp LenSoft` after the label `LenEcho`.
 
 **Accents in threes** (`W_THREES` in `NewWave`, `EvOne`, `AccSty4` in `XNote`, `RowWide`): from level 3 on, in songs with a pop,
-disco or house groove that do not echo, the chorus is a steady run of notes two steps apart. The ones on step 0, 6 and 12
+disco or house groove that do not echo (first digit after the level 0 to 4; to try it: 032446, 061329), the chorus is a steady run of notes two steps apart. The ones on step 0, 6 and 12
 of the 16 are loud, ring and are twice as wide; the others are softer and shorter. Bars 2 and 4 end with a rest. To switch it off, fill
-`AccSty` and `AccSty4` with zeros.
+`AccSty` with zeros.
 
 **One-note bass** (`GrvOne` in bank 6, walls in `Colors`): in the verses of songs whose code starts with an odd digit, with a pop,
 samba, disco, house or dembow groove, the bass stays on the home note, on steps 0, 3, 6, 8, 11 and 14 of 16, with 0 and 8 a
@@ -335,10 +327,6 @@ Songs to try: 022074, 030084.
 **Force shield** (`XShld` in bank 4 for the button, `ShUp6` and `ShDown` in bank 6, `PADDLE` and `SPARKS` in bank 5, `ScCol` in bank 2):
 `SH_COST` is the energy it takes (of 16), `SH_LEN` how many steps it lasts (4 steps are a beat). `ColShim` makes the last three steps flash and fade. While it is up, `PadH` is `SHIELD`, so
 high that `Touch` always says yes, and `Rob1` or `Rob2` keeps the real height. The paddle is drawn in one frame and the sparks in the next.
-
-**Wide paddle and slow motion** (`ShPay` in bank 4): `WD_COST`, `WD_LEN`, `SL_COST` and `SL_LEN` are cost and length. `Timer` counts the steps as for the shield. `PadPow` (bank 6) makes the
-paddle higher by half and `WIDER`, up to `PAD_BIG`. Slow motion adds `SLOWER` to the frames per beat (`TempoB`) at once and slows an arc ball that is out to match; `DrfUsu` (bank 6) holds that while `Timer` runs and
-then goes back 4 frames per beat and beat. Which power it is sits in bits 1 to 3 of `BtnOld`; `SeedPw` (bank 6) changes a random one for each song. With two players a press waits for a quiet frame of the step.
 
 **Late diagonal blocks** (`XTouch` in bank 4): a paddle that touches a diagonal block or arc ball where it is drawn catches it,
 until the block has passed the paddle. Its row counts only in the first two frames; after that nothing but a touch that shows. With two players both have the reach of the thick paddle.
