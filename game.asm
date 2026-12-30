@@ -60,7 +60,7 @@ WALL_H    = 4
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 51          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 52          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -170,6 +170,15 @@ SH_COST   = 4           ; energy, of 16
 SH_LEN    = 10          ; steps, up to 15; 4 steps are a beat. In the last three it
                         ; flashes and fades (ShCol, bank 2)
 
+; The other two powers of the button: a wide paddle and slow motion
+WD_COST   = 3
+WD_LEN    = 15
+SL_COST   = 4
+SL_LEN    = 15
+SLOWER    = 12          ; more frames per beat
+WIDER     = 12
+PAD_BIG   = 110         ; as in WideTab
+
 ; ======================================================================
 ; Extra RAM on the cartridge: written at one address, read at another
 ; ======================================================================
@@ -217,7 +226,12 @@ WaveQ     = ScOfs+12    ; not 0: pick a wave on the next frame
 Style     = ScOfs+13    ; this song's groove, see bank 6
 EndTyp    = ScOfs+14
 BtnOld    = ScOfs+15    ; paddle buttons, first and second player: bits 7 and 6
-                        ; just pressed, 5 and 4 up now, bit 0: the port
+                        ; just pressed, 5 and 4 up now, bit 0: the port. Bits 1
+                        ; and 2: what the button does, bit 3: that is random
+P_WIDE    = 2           ; 0 = the shield
+P_SLOW    = 4
+P_BOTH    = 6           ; (mask)
+P_RANDOM  = 8
 HiScore   = ScOfs+16    ; 3 bytes, decimal, low byte first
 Digs      = ScOfs+19    ; score display: the six digits
 Two       = Digs+6      ; not 0: two players; bit 7: each on their own
@@ -652,7 +666,21 @@ MainLoop
         cmp #S_FINAL
         beq BtnAny
         bit RD+Comp
-        bpl BtnPort
+        bmi BtnAny
+        lda RD+Two              ; two players: the first frames of a step are full,
+        beq BtnPort             ; so ReadInput leaves a press in them alone. Now
+        lda Phase               ; it counts: as if the button had still been up
+        beq BtnPort
+        cmp #5
+        bcs BtnPort
+        lda RD+BtnOld
+        and #$C0
+        beq BtnPort
+        lsr
+        lsr
+        ora RD+BtnOld
+        sta WR+BtnOld
+        bne BtnPort             ; always
 BtnAny  lda Temp
         cmp #$C0                ; both up on the left?
         ldx #0
@@ -688,6 +716,10 @@ BtnLft  sta Temp
         and #$30
         ora Temp4
         stx Temp2
+        ora Temp2
+        sta Temp2
+        lda RD+BtnOld           ; (the power stays)
+        and #P_BOTH|P_RANDOM
         ora Temp2
         sta WSYNC
         jmp VShape
@@ -2097,7 +2129,36 @@ ReadInput
         lda SWCHB
         lsr
         bcs NoReset
+        if RATE = 0
+        lda Playing
+        beq RstTit
+        endif
         jsr NewGame
+        if RATE = 0
+        lda #254                ; (held down: nothing more)
+        sta Timer
+        bne NoReset
+RstTit  ldx Timer               ; on the title RESET picks what the button does:
+        lda #254                ; shield, wide paddle, slow motion, random. Bank 2
+        sta Timer               ; writes it on the screen while Timer is above 128
+        cpx #252
+        bcs NoReset
+        lda RD+BtnOld
+        adc #P_WIDE             ; (carry is clear)
+        tay
+        and #P_RANDOM
+        bne RstRnd
+        tya
+        and #P_BOTH
+        cmp #P_BOTH
+        tya
+        bcc RstSet
+        adc #1                  ; (carry is set) 6 to 8: random
+        bne RstSet
+RstRnd  tya                     ; and back to the shield
+        and #$FF^P_RANDOM^P_BOTH
+RstSet  sta WR+BtnOld
+        endif
 NoReset lda RD+BtnOld           ; bit 7: first paddle's button, 6: the second
         and #$C0                ; one's; read in bank 0, see BtnAny
         sta Temp3
@@ -2126,6 +2187,11 @@ NoReset lda RD+BtnOld           ; bit 7: first paddle's button, 6: the second
         bvs InListn
         lda Temp3               ; a button during a song: bank 4
         beq ReadPadJ
+        lda Phase               ; (not now, see BtnPort)
+        cmp #4
+        bcs *+7
+        lda RD+Two
+        bne ReadPadJ
         ldy #15
         jsr CallX
         jmp ReadPad
@@ -3557,7 +3623,6 @@ CLAP    = cClap-DrCV
 TOMH    = cTomH-DrCV
 TOMM    = cTomM-DrCV
 TOML    = cTomL-DrCV
-ThreeTo .byte 0,1,2,4,5,6,8,9,10,12,13,14       ; steps of 12 to steps of 16
 BarTab1 .byte 16,16,16,12,16,16,12,16,12,16 ; as BarTab
 RitTab  .byte 0,$FF,1,0         ; for each ending: slow down when these are 0
 EndLen  .byte 15,10,15,15        ; steps in the last bar
@@ -4112,6 +4177,30 @@ SpDiv   sbc #15
         sta RESP0,x
         rts
 
+        if RATE = 0
+; the button's power as a word
+DigPow  lda #P_BOTH|P_RANDOM
+DigPow1 and RD+BtnOld
+        cmp #P_RANDOM
+        bcc *+4
+        lda #P_SLOW+2
+        sta Temp                ; * 3
+        asl
+        adc Temp
+        tax
+        ldy #0
+DigPow2 lda PowWord,x
+        sta WR+Digs,y
+        inx
+        iny
+        cpy #6
+        bcc DigPow2
+        rts
+PowWord .byte 5,21,1,13,10,23   ; shield
+        .byte 11,24,1,23,13,11  ; wide
+        .byte 11,5,10,0,24,11   ; slow
+        .byte 14,17,22,23,0,18  ; random
+        endif
         align 256
 SpRows                          ; picture row of the next line
 .L      set 1
@@ -4155,9 +4244,9 @@ SpTunes .byte 5,7,8,7,5,4,5,6,7,5       ; C E G E C A C D E C
         mac DIG_ROW             ; row {1} from the top
 .K      set {1}               ; (row of the first table)
 FONT_1H set Fonts+.K*FONTW
-FONT_1L set Fonts+((.K+5)/11)*256+((.K+5)%11)*FONTW
-FONT_2L set Fonts+((.K+10)/11)*256+((.K+10)%11)*FONTW
-FONT_2H set Fonts+((.K+15)/11)*256+((.K+15)%11)*FONTW
+FONT_1L set Fonts+((.K+5)/10)*256+((.K+5)%10)*FONTW
+FONT_2L set Fonts+((.K+10)/10)*256+((.K+10)%10)*FONTW
+FONT_2H set Fonts+((.K+15)/10)*256+((.K+15)%10)*FONTW
         ldy #1
 .Line   sta WSYNC
         ldx Draw1
@@ -4699,10 +4788,14 @@ DigPic1
         lda Frame               ; final score: high score, then level
         bpl DigHi
         bmi DigCard
+        if RATE
 DigTit  ldy Timer               ; title: the level picked with SELECT
         bne DigCard
         lda Frame               ; or last score, then high score
         bmi DigHi
+        else
+DigTit  jmp DigTitP
+        endif
 DigSc   lda Score+2
         ldx #0
         jsr Digit2
@@ -4783,63 +4876,67 @@ DigWrd1 lda Words,x
         cpy #6
         bcc DigWrd1
         rts
+        if RATE
 DigScJ  jmp DigSc
+        else
+DigScJ  jmp DigScP
+        endif
 Words   .byte 12,13,14,5,15,5
         .byte 11,16,13,17,18,11
         .byte 11,19,20,15,11,11
         .byte 21,15,18,17,22,11
 
-; Digits 0-9, L, blank and the letters V E R U T A M C P H N: 5 rows of 23, top row first,
+; Digits 0-9, L, blank and the letters V E R U T A M C P H N D W: 5 rows of 25, top row first,
 ; one table for each place in the playfield bytes. No row crosses a page:
-; 11 of them in each (FONT_AT).
-FONTW   = 23
+; 10 of them in each (FONT_AT).
+FONTW   = 25
         align 256
 Fonts
 Font1H
         .byte $E0,$40,$E0,$E0,$A0,$E0,$E0,$E0,$E0,$E0,$80,$00
-        .byte $A0,$E0,$C0,$A0,$E0,$40,$A0,$E0,$E0,$A0,$C0
+        .byte $A0,$E0,$C0,$A0,$E0,$40,$A0,$E0,$E0,$A0,$C0,$C0,$A0
         .byte $A0,$C0,$20,$20,$A0,$80,$80,$20,$A0,$A0,$80,$00
-        .byte $A0,$80,$A0,$A0,$40,$A0,$E0,$80,$A0,$A0,$A0
+        .byte $A0,$80,$A0,$A0,$40,$A0,$E0,$80,$A0,$A0,$A0,$A0,$A0
         .byte $A0,$40,$E0,$E0,$E0,$E0,$E0,$20,$E0,$E0,$80,$00
-        .byte $A0,$C0,$C0,$A0,$40,$E0,$E0,$80,$E0,$E0,$A0
+        .byte $A0,$C0,$C0,$A0,$40,$E0,$E0,$80,$E0,$E0,$A0,$A0,$A0
         .byte $A0,$40,$80,$20,$20,$20,$A0,$20,$A0,$20,$80,$00
-        .byte $A0,$80,$A0,$A0,$40,$A0,$A0,$80,$80,$A0,$A0
+        .byte $A0,$80,$A0,$A0,$40,$A0,$A0,$80,$80,$A0,$A0,$A0,$E0
         .byte $E0,$E0,$E0,$E0,$20,$E0,$E0,$20,$E0,$E0,$E0,$00
-        .byte $40,$E0,$A0,$E0,$40,$A0,$A0,$E0,$80,$A0,$A0
+        .byte $40,$E0,$A0,$E0,$40,$A0,$A0,$E0,$80,$A0,$A0,$C0,$E0
 Font1L
         .byte $0E,$04,$0E,$0E,$0A,$0E,$0E,$0E,$0E,$0E,$08,$00
-        .byte $0A,$0E,$0C,$0A,$0E,$04,$0A,$0E,$0E,$0A,$0C
+        .byte $0A,$0E,$0C,$0A,$0E,$04,$0A,$0E,$0E,$0A,$0C,$0C,$0A
         .byte $0A,$0C,$02,$02,$0A,$08,$08,$02,$0A,$0A,$08,$00
-        .byte $0A,$08,$0A,$0A,$04,$0A,$0E,$08,$0A,$0A,$0A
+        .byte $0A,$08,$0A,$0A,$04,$0A,$0E,$08,$0A,$0A,$0A,$0A,$0A
         .byte $0A,$04,$0E,$0E,$0E,$0E,$0E,$02,$0E,$0E,$08,$00
-        .byte $0A,$0C,$0C,$0A,$04,$0E,$0E,$08,$0E,$0E,$0A
+        .byte $0A,$0C,$0C,$0A,$04,$0E,$0E,$08,$0E,$0E,$0A,$0A,$0A
         .byte $0A,$04,$08,$02,$02,$02,$0A,$02,$0A,$02,$08,$00
-        .byte $0A,$08,$0A,$0A,$04,$0A,$0A,$08,$08,$0A,$0A
+        .byte $0A,$08,$0A,$0A,$04,$0A,$0A,$08,$08,$0A,$0A,$0A,$0E
         .byte $0E,$0E,$0E,$0E,$02,$0E,$0E,$02,$0E,$0E,$0E,$00
-        .byte $04,$0E,$0A,$0E,$04,$0A,$0A,$0E,$08,$0A,$0A
+        .byte $04,$0E,$0A,$0E,$04,$0A,$0A,$0E,$08,$0A,$0A,$0C,$0E
+        ds 6,0
 Font2L
         .byte $07,$02,$07,$07,$05,$07,$07,$07,$07,$07,$01,$00
-        .byte $05,$07,$03,$05,$07,$02,$05,$07,$07,$05,$03
-        ds 3,0
+        .byte $05,$07,$03,$05,$07,$02,$05,$07,$07,$05,$03,$03,$05
         .byte $05,$03,$04,$04,$05,$01,$01,$04,$05,$05,$01,$00
-        .byte $05,$01,$05,$05,$02,$05,$07,$01,$05,$05,$05
+        .byte $05,$01,$05,$05,$02,$05,$07,$01,$05,$05,$05,$05,$05
         .byte $05,$02,$07,$07,$07,$07,$07,$04,$07,$07,$01,$00
-        .byte $05,$03,$03,$05,$02,$07,$07,$01,$07,$07,$05
+        .byte $05,$03,$03,$05,$02,$07,$07,$01,$07,$07,$05,$05,$05
         .byte $05,$02,$01,$04,$04,$04,$05,$04,$05,$04,$01,$00
-        .byte $05,$01,$05,$05,$02,$05,$05,$01,$01,$05,$05
+        .byte $05,$01,$05,$05,$02,$05,$05,$01,$01,$05,$05,$05,$07
         .byte $07,$07,$07,$07,$04,$07,$07,$04,$07,$07,$07,$00
-        .byte $02,$07,$05,$07,$02,$05,$05,$07,$01,$05,$05
+        .byte $02,$07,$05,$07,$02,$05,$05,$07,$01,$05,$05,$03,$07
 Font2H
         .byte $70,$20,$70,$70,$50,$70,$70,$70,$70,$70,$10,$00
-        .byte $50,$70,$30,$50,$70,$20,$50,$70,$70,$50,$30
+        .byte $50,$70,$30,$50,$70,$20,$50,$70,$70,$50,$30,$30,$50
         .byte $50,$30,$40,$40,$50,$10,$10,$40,$50,$50,$10,$00
-        .byte $50,$10,$50,$50,$20,$50,$70,$10,$50,$50,$50
+        .byte $50,$10,$50,$50,$20,$50,$70,$10,$50,$50,$50,$50,$50
         .byte $50,$20,$70,$70,$70,$70,$70,$40,$70,$70,$10,$00
-        .byte $50,$30,$30,$50,$20,$70,$70,$10,$70,$70,$50
+        .byte $50,$30,$30,$50,$20,$70,$70,$10,$70,$70,$50,$50,$50
         .byte $50,$20,$10,$40,$40,$40,$50,$40,$50,$40,$10,$00
-        .byte $50,$10,$50,$50,$20,$50,$50,$10,$10,$50,$50
+        .byte $50,$10,$50,$50,$20,$50,$50,$10,$10,$50,$50,$50,$70
         .byte $70,$70,$70,$70,$40,$70,$70,$40,$70,$70,$70,$00
-        .byte $20,$70,$50,$70,$20,$50,$50,$70,$10,$50,$50
+        .byte $20,$70,$50,$70,$20,$50,$50,$70,$10,$50,$50,$30,$70
 
 ; final score: 0 to 9, S, C, O, R, E
 FinFont
@@ -4861,6 +4958,34 @@ FinFont
 FinWord .byte 50,55,60,65,70
 FinCol  .byte 5,11,17,23,29, 2,8,14,20,26,32
 Font1Row .byte 0,FONTW,2*FONTW,3*FONTW,4*FONTW
+        if RATE = 0
+; What the button does, above the title and while the game counts you in
+DigTitP ldy Timer               ; title: the level picked with SELECT
+        bpl DigTit2
+        cpy #$90                ; or the power picked with RESET
+        bcs DigPowJ
+        lda #0
+        sta Timer
+DigTit2 bne DigCarJ
+        lda Frame               ; or last score, power, then high score
+        bpl *+5
+        jmp DigHi
+        cmp #$40
+        bcc *+5
+DigPowJ jmp DigPow
+DigScK  jmp DigSc
+DigCarJ jmp DigCard
+DigScP  lda Playing             ; while it counts you in
+        cmp #S_PLAY
+        bne DigScK
+        lda BBar
+        bpl DigScK
+        lda RD+Comp
+        lsr
+        bcs DigScK
+        lda #P_BOTH
+        jmp DigPow1
+        endif
 ; tunes for the word and the digits: lost, and a new high score
 FinTunes .byte 8,7,6,5,4,5,4,3,2,3,1
         .byte 1,2,3,5,6,5,7,8,7,8,10
@@ -6546,7 +6671,7 @@ ShBtn   lda BBar                ; (not while it counts you in)
         lda RD+Alive
         lsr
         bcc ShTwo
-        lda #SH_LEN
+        lda #$0F
         ldx #0
         jsr ShPay
 ShTwo   lda RD+Two
@@ -6573,20 +6698,59 @@ ShTwo2  lda BBar
         lda RD+Two
         bpl *+3
         inx
-        lda #SH_LEN*16
+        lda #$F0
         jsr ShPay
 ShUp    rts
-ShPay   tay
-        lda Meter,x
+ShPay   sta Temp                ; whose half of Timer
+        lda RD+BtnOld
+        and #P_BOTH
+        tay
+        cpy #P_SLOW             ; slow motion: one at a time
+        bne ShPay1
+        lda Timer
+        bne ShUp
+ShPay1  lda Meter,x
         sec
-        sbc #SH_COST
+        sbc PwCost,y
         beq ShUp
         bcc ShUp
         sta Meter,x
-        tya
+        lda PwLen,y
+        and Temp
         ora Timer
         sta Timer
+        cpy #P_SLOW
+        bne ShUp
+        lda RD+TempoB           ; from now on more frames per beat, see DrfUsu
+        clc
+        adc #SLOWER
+        cmp #BEAT_MAX+7
+        bcc *+4
+        lda #BEAT_MAX+6
+        sta WR+TempoB
+        lda DiagD
+        bmi ShUp
+        lda ArcDY               ; an arc ball that is out rises or falls slower,
+        cmp #$80                ; too: 3/4 of its speed
+        lda ArcDY+1
+        ror
+        cmp #$80
+        ror
+        sta Temp
+        ora #$7F
+        bmi *+4
+        lda #0
+        sta Temp4
+        lda ArcDY+1
+        sec
+        sbc Temp
+        sta ArcDY+1
+        lda ArcDY
+        sbc Temp4
+        sta ArcDY
         rts
+PwCost  .byte SH_COST           ; for each power (one byte, then the other)
+PwLen   .byte SH_LEN*17,WD_COST,WD_LEN*17,SL_COST,SL_LEN*17
         endif
 ; send the arc ball from row X to its next row
 XArc
@@ -7132,6 +7296,7 @@ SplGo
         and #2
         bne NoSel
         lda Timer
+        bmi *+6                 ; (the power's name is showing)
         cmp #100                ; held down: the next one after a while
         bcs NoSel
         lda #125
@@ -8494,6 +8659,12 @@ PadMov1
         jmp PadH2X
 ReadPd1 ldy Mult
         jsr PadWant
+        if RATE = 0
+        ldy Timer               ; (no time to waste)
+        beq *+7
+        ldy #$0F
+        jsr PadPow
+        endif
 PadGoal cmp PadH                ; change it smoothly
         beq PadHOk
         bcc PadLess
@@ -8506,6 +8677,12 @@ PadHOk  lda PadH
         bpl PadH2Ok
         ldy Mult+1              ; the second player's, in the same way
         jsr PadWant
+        if RATE = 0
+        ldy Timer               ; (no time to waste)
+        beq *+7
+        ldy #$F0
+        jsr PadPow
+        endif
 PadGoa2 ldx PadH2
         sta Temp4
         cpx Temp4
@@ -8928,9 +9105,6 @@ EchoVol .byte 0,0,0,15,0,0,7,0, 0,0,0,0,0,0,0,0
         endif
 GrvPat  .byte 0,0,1,2,3,2,3,4
 DrumNo  .byte 0,cKick2-DrCV,cSnar2-DrCV,cHat-DrCV,cClap-DrCV,cTomH-DrCV,cTomM-DrCV,cTomL-DrCV,cOpen-DrCV,cRim-DrCV,cBell-DrCV,cCrash-DrCV,cKick-DrCV,cSnare-DrCV
-BarTab6 .byte 16,16,16,12,16,16,12,16,12,16 
-Partner6 .byte 2,5,7,3,9,1,8,2,6,4 
-StyTmp  .byte 0,0,0,0,1,0,1,-1,2,1 ; frames per beat more or less
 ; the bass of each chord: its root, its fifth or so, and a high note
 BassT1
         .byte $4F,$52,$57,$50
@@ -8965,15 +9139,47 @@ BassT3
         .byte $0F,$11,$17,$14
         .byte $11,$11,$14,$0F
         .byte $17,$13,$17,$14
-ScNo4
-
-        repeat 2
-.S      set 0
-        repeat SCALES/2
-        ds 11,.S*4
-.S      set .S+1
-        repend
-        repend
+ScNo4                           ; (only the first of each 11: the rest is room for others)
+        .byte 0
+BarTab6 .byte 16,16,16,12,16,16,12,16,12,16 
+        .byte 4
+Partner6 .byte 2,5,7,3,9,1,8,2,6,4 
+        .byte 8
+StyTmp  .byte 0,0,0,0,1,0,1,-1,2,1 ; frames per beat more or less
+        .byte 12
+        ds 10
+        .byte 16
+        ds 10
+        .byte 20
+        ds 10
+        .byte 24
+        ds 10
+        .byte 28
+        ds 10
+        .byte 32
+        ds 10
+        .byte 36
+        ds 10
+        .byte 0
+        ds 10
+        .byte 4
+        ds 10
+        .byte 8
+        ds 10
+        .byte 12
+        ds 10
+        .byte 16
+        ds 10
+        .byte 20
+        ds 10
+        .byte 24
+        ds 10
+        .byte 28
+        ds 10
+        .byte 32
+        ds 10
+        .byte 36
+        ds 10
 
 ; The screen with a song's code. The paddle changes the digit that blinks, a
 ; button goes on to the next one, and after the last one the game starts with
@@ -9540,7 +9746,11 @@ SeedNx1 lda RD+SongSd
         sta WR+SongSd
         cld
         endif
-SeedSet lda RD+SongSd
+SeedSet
+        if RATE = 0
+        jmp SeedPw
+        endif
+SeedSt2 lda RD+SongSd
         sta Rand
         lda RD+SongSd+1
         eor SongNo
@@ -9791,8 +10001,29 @@ DriftOn lda RD+WaveC
         bcs Drift2
         lda #BEAT_MIN
 Drift2  jmp DrfMiss             ; (back at once)
-DrfUsu  cmp RD+TempoB
+DrfUsu
+        if RATE = 0
+        tax
+        lda RD+BtnOld           ; slow motion? (ShPay, bank 4)
+        and #P_SLOW
+        beq *+6
+        lda Timer
+        bne DriftX
+        txa
+        endif
+        cmp RD+TempoB
         beq DriftX
+        if RATE = 0
+        bcs DrfUsu2
+        sbc RD+TempoB           ; carry is clear: one less than the difference
+        cmp #-7
+        bcs DrfUsu1
+        lda RD+TempoB           ; after slow motion: in bigger steps
+        sbc #3
+        bcs Drift3              ; always
+DrfUsu1 clc
+DrfUsu2
+        endif
         lda RD+TempoB
         bcs DriftUp
         sbc #0                  ; carry is clear: one less
@@ -9950,7 +10181,10 @@ ShSelN  ldy Timer
         bcc *+4
         sbc #$10
         sta Timer
-ShUp1   lda Timer
+ShUp1   lda RD+BtnOld
+        and #P_BOTH
+        bne ShNone
+        lda Timer
         and #15
         beq ShUp2
         lda PadH
@@ -9971,6 +10205,51 @@ ShUp2   lda Timer
         ora #1
         sta WR+PadTop2
 ShNone  rts
+SeedPw
+        lda RD+BtnOld           ; the button's power is random: another one for
+        tay                     ; each song
+        and #P_RANDOM
+        beq SeedPow
+        lda RD+SongSd           ; 1 or 2 further than the last one
+        and #1
+        sta Temp
+        tya
+        and #P_BOTH
+        lsr
+        sec
+        adc Temp
+        cmp #3
+        bcc *+4
+        sbc #3
+        asl
+        sta Temp
+        tya
+        and #$FF^P_BOTH
+        ora Temp
+        sta WR+BtnOld
+SeedPow jmp SeedSt2
+
+; The wide paddle: half as high again and a bit, as long as half Y of Timer runs
+PadPow  tax
+        tya
+        and Timer
+        beq PadPowX
+        lda RD+BtnOld
+        and #P_WIDE
+        beq PadPowX
+        txa
+        lsr
+        sta Temp
+        txa
+        clc
+        adc Temp
+        adc #WIDER
+        cmp #PAD_BIG
+        bcc *+4
+        lda #PAD_BIG
+        rts
+PadPowX txa
+        rts
         endif
         echo "Bank 6 left:", STUBS6-*
         BANK_ENDS 6
