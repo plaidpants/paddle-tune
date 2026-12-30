@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 57. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 58. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -224,12 +224,12 @@ When a miss costs more energy than is left, the song stops and the screen turns 
 
 A full bar is 16 energy. A hit gives 1 back, and the price of a miss depends on how soon it follows the last one:
 
-| Miss | Levels 1 to 20 | From level 21 |
+| Miss | Levels 1 to 50 | From level 51 |
 | --- | --- | --- |
 | On its own | 2 | 3 |
 | Within 32 frames (half a second) of another miss | 1 | 1 |
 
-So one fast group of notes can’t empty a full bar. With misses further apart and no hit between them, the ninth one ends the game, or the sixth from level 21. When two players have a score each, the lower price also needs that player to have hit nothing in between.
+So one fast group of notes can’t empty a full bar. With misses further apart and no hit between them, the ninth one ends the game, or the sixth from level 51. When two players have a score each, the lower price also needs that player to have hit nothing in between.
 
 ### Reward songs
 
@@ -268,7 +268,9 @@ To hear one at once, hold SELECT on the title screen and press RESET. The level 
 
 ### Help after misses
 
-On levels 1 to 11, two misses in a row slow blocks and music together, until you hit four in a row. The most is 6 frames a beat on level 1 and 1 frame on levels 10 and 11.
+After two misses in a row the backing gets much softer, on every level, so that you hear your own notes. The drums drop to a quarter of their full volume and the bass to 3. After two hits the bass comes back to 5, and after four hits in a row all is as before. On drum levels the drums stay as loud as they are, because you may have to listen to them.
+
+On levels 1 to 11, two misses in a row also slow blocks and music together, until you hit four in a row. The most is 6 frames a beat on level 1 and 1 frame on levels 10 and 11.
 
 A miss also turns the walls red for a moment, except when two players have a score each.
 

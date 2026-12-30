@@ -31,6 +31,8 @@ Each wave has 8 small rhythms, and one is drawn at random whenever the last one 
 
 Tempo is before the changes for wave and groove. Fewer frames per beat is faster. Beats per minute count 4 steps as a beat.
 
+The first 10 levels each get a little harder. After that the steps come further and further apart, up to level 75. Level 99 repeats.
+
 | Level | Frames per beat | Beats per minute | Paddle height, lines | Verse, chorus rounds |
 | --- | --- | --- | --- | --- |
 | 1 | 45 | 80 | 44 | 2 |
@@ -44,19 +46,19 @@ Tempo is before the changes for wave and groove. Fewer frames per beat is faster
 | 9 | 37 | 97 | 33 | 3 |
 | 10 | 36 | 100 | 32 | 3 |
 | 11 | 35 | 103 | 31 | 3 |
-| 12 | 34 | 106 | 30 | 3 |
-| 13 | 34 | 106 | 29 | 3 |
-| 14 | 33 | 109 | 28 | 3 |
-| 15 | 33 | 109 | 27 | 3 |
-| 16 | 32 | 112 | 26 | 3 |
-| 17 | 32 | 112 | 25 | 3 |
-| 18 | 31 | 116 | 24 | 3 |
-| 19 | 31 | 116 | 23 | 3 |
-| 20 | 30 | 120 | 22 | 3 |
-| 21 | 29 | 124 | 20 | 3 |
-| 22 | 28 | 128 | 18 | 3 |
-| 23 | 28 | 128 | 16 | 3 |
-| 24 and up | 28 | 128 | 14 | 3 |
+| 12 and 13 | 34 | 106 | 30 | 3 |
+| 14 and 15 | 34 | 106 | 29 | 3 |
+| 16 and 17 | 33 | 109 | 28 | 3 |
+| 18 to 20 | 33 | 109 | 27 | 3 |
+| 21 and 22 | 32 | 112 | 26 | 3 |
+| 23 to 25 | 32 | 112 | 25 | 3 |
+| 26 to 29 | 31 | 116 | 24 | 3 |
+| 30 to 33 | 31 | 116 | 23 | 3 |
+| 34 to 38 | 30 | 120 | 22 | 3 |
+| 39 to 44 | 29 | 124 | 20 | 3 |
+| 45 to 50 | 28 | 128 | 18 | 3 |
+| 51 to 74 | 28 | 128 | 16 | 3 |
+| 75 and up | 28 | 128 | 14 | 3 |
 
 - Each round is 1 frame per beat faster than the one before.
 - The game never goes below 28 frames or above 48, apart from the slowing down at the end of a song.
