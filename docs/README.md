@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 55. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 56. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -217,6 +217,12 @@ The closing tune ends in one of four ways, never the same twice running. Each is
 | Big chord | Slows down | Upwards |
 
 Drum levels and two-color levels end on the long note instead of the chord. On a drum level the last note is a crash.
+
+### Losing
+
+When the energy is empty, the song stops and the screen turns dark red. All 11 rows light up from the top down, one every 8 frames, and each plays its own note. So you hear the song’s whole keyboard fall from its highest note to its lowest in about a second and a half. On a drum level you hear its drums instead. Then comes the final score.
+
+A full bar is 16 energy and a miss costs 2, so eight misses in a row empty it. From level 21 a miss costs 3, and six are enough.
 
 ### Reward songs
 
