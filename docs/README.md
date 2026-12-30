@@ -2,7 +2,7 @@
 
 ## In short
 
-Every song is worked out from a six-digit code while you play; apart from three short reward songs, no tune is stored in the game. A composer picks the notes and sends them to you as blocks, and a backing track plays drums and bass underneath. Both follow the same chords, groove and clock, which is why the notes you hit fit.
+Every song is worked out from a six-digit code while you play; apart from three reward songs, no tune is stored in the game. A composer picks the notes and sends them to you as blocks, and a backing track plays drums and bass underneath. Both follow the same chords, groove and clock, which is why the notes you hit fit.
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 54. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 55. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -220,24 +220,30 @@ Drum levels and two-color levels end on the long note instead of the chord. On a
 
 ### Reward songs
 
-After levels 20, 50 and 99 the picture fades to black and the game plays a song by itself, for about 35 seconds. These songs are written out, so they don’t depend on the song code and the composer has no part in them. A paddle button ends one early.
+After levels 20, 50 and 99 the picture fades to black and the game plays a song by itself, for about 3 minutes. Level 99 comes again and again, with its song each time. These songs are written out, so they don’t depend on the song code and the composer has no part in them. A paddle button ends one early.
 
-A song has 16 bars, plus one run up through all eight notes at the end. It has far too many notes to play: eight to a beat, one every 4 frames. They walk through the chord of the bar in one of four patterns, four bars each:
+Each song has its own tune for the verse, the chorus and the bridge, four bars long with one chord per bar. One voice plays both the tune and the chord: between the notes of the tune it runs through the notes of the chord. That makes up to eight notes to a beat, far too many to play. The chord notes follow one of four patterns, which changes every four bars:
 
 1. Up and back down
 2. A zigzag that climbs
 3. Falling notes, each one followed by the same low note
 4. Groups of three falling notes, which shift against the beat
 
-| After level | Order of the patterns | Chords, one per bar |
+| After level | Speed | Verse chords | Chorus chords | Bridge chords |
+| --- | --- | --- | --- | --- |
+| 20 | 112 beats a minute | Am, F, C, G | F, C, G, Am | Dm, Am, Dm, Em |
+| 50 | 112 beats a minute | C, G, Am, F | F, G, Am, C | Am, Em, F, G |
+| 99 | 150 beats a minute | Am, Am, F, G | Am, G, F, Em | Dm, F, Am, Em |
+
+| After level | How it starts | Order of the parts, with their bars |
 | --- | --- | --- |
-| 20 | 1, 2, 3, 4 | Am, F, C, G |
-| 50 | 2, 1, 4, 3 | C, G, Am, F |
-| 99 | 3, 4, 1, 2 | Am, F, C, G |
+| 20 | Chords and bass | Verse 20, chorus 8, verse 8, chorus 8, bridge 16, chorus 8, verse 8, chorus 8 |
+| 50 | Tune and bass | Verse 12, chorus 8, verse 8, chorus 8, bridge 16, chorus 8, verse 8, chorus 8, verse 8 |
+| 99 | Drums and bass | Verse 16, chorus 8, verse 8, chorus 8, bridge 20, verse 8, chorus 8, bridge 8, verse 12, chorus 8, verse 4, chorus 4 |
 
-In the first four bars only the bass plays along, once a beat. Then kick, snare and hi-hat join.
+Every four bars the song also picks what is heard and one of eight drum patterns. It can be the tune alone, the tune with a soft repeat, the chord alone, both together, or only drums and bass. This is how quiet parts and build-ups are made. The fourth bar of a drum pattern is different and works as a fill. A drum roll closes the long bridge. At the very end, one run goes up through all eight notes of the chord.
 
-The picture is made by the music. Each note lights up its row and sends a block from the middle to both sides, with low notes at the bottom. The three rows below belong to the bass, the snare and hi-hat, and the kick. The colors roll through the rows.
+The picture is made by the music. Each note lights up its row and sends a block from the middle to both sides, with low notes at the bottom. In a bridge the blocks move from the sides to the middle. The three rows below belong to the bass, the snare and hi-hat, and the kick and tom. The colors roll through the rows and change with the parts.
 
 To hear one at once, hold SELECT on the title screen and press RESET. The level number shown there picks the song: 2, 3 or 4 plays the one after level 20, 50 or 99. The demo versions of the game don’t have these songs.
 
@@ -258,7 +264,7 @@ A shield costs 4 of 16 energy. Nothing happens during the count-in or with too l
 - **Two voices.** The tune has one and drums and bass share the other. So a chord is played as a quick run, and an echo only sounds where the tune has a gap.
 - **One block per row.** A note can only come again when its row is free, about 12 steps later. Repeated notes are therefore sets, not separate blocks.
 - **Few exact pitches.** The scales are built from the 30 notes the chip plays nearly in tune.
-- **Little room.** The composer’s bank has 3 bytes left, the other banks 1 to 77, and the extra memory on the cartridge is full.
+- **Little room.** The composer’s bank has 19 bytes left, the other banks 1 to 77, and the extra memory on the cartridge is full.
 
 ## Things worth a second look
 
@@ -290,6 +296,6 @@ All names are labels in `game.asm`.
 | Tempo | 6 | `Drift`, `DrfMiss`, `WaveTmp` |
 | Drum levels | 7 | `Drm`, `DrmPats` |
 | Shield | 4, 6 | `XShld`, `ShPay` (4), `ShUp6` (6) |
-| Reward songs | 3, 4, 6 | `ShTune`, `ShNotes`, `ShPats`, `ShBeats` (3), `ShSet`, `ShowPic` (4), `ShFrame` (6) |
+| Reward songs | 3, 4, 5, 6 | `ShTune` (3), `ShSet`, `ShowPic` (4), `ShSeq` (5), `ShFrame` (6). The music itself sits in unused bits of two picture tables, `Sparks` and `MaskOn` (5). |
 
 The scales, keyboards and grooves are easier to read and change in `tester/music.py`, which makes the tables for the source.
