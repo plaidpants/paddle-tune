@@ -192,13 +192,18 @@ notes for each keyboard (`BassF`). The graph (`Tally`) plays the note of each ro
 the start of the next one. On a split keyboard the tune changes between the two parts near
 the split (`HandL2`, `HandR`).
 
-**Reward songs:** after levels 20, 50 and 99 the picture fades to black, and after a pause the game plays a song by itself, about 35 seconds
-long and with far too many notes to play. Every note sends a block from the middle of its row to both sides, in colors that
-roll through the rows. Then it fades to black, and the game goes on. A paddle button ends it early.
+**Reward songs:** after levels 20, 50 and 99 the picture fades to black, and after a pause the game plays a song by itself, about 3 minutes
+long and with far too many notes to play. Each of the three has its own verse, chorus and bridge, quiet parts, build-ups with a drum roll and a
+last run up to the top. The third is faster (150 beats a minute, the others 112). Every note sends blocks from the middle of its row to both
+sides, in the bridge from the sides to the middle, and each part has other colors. Then it fades to black, and the game goes on. A paddle button ends it early.
+Level 99 comes again and again, with its song after each time.
 To hear one at once: on the title hold SELECT (F1) and press RESET (F2). SELECT moves the level on by one each time,
 and the level it shows picks the song: 2 is the one of level 20, 3 of level 50, 4 of level 99.
-How it works: `ShSet` (bank 4) starts it, then `ShowOn` (bank 1) calls three parts in every frame: `ShFrame` (bank 6: the blocks
-move, light and dark), `ShTune` (bank 3: the notes, with `ShNotes`, `ShPats`, `ShBeats`) and `ShowPic` (bank 4: picture and sound; two pieces are inside `LowTab`, where any byte but 0 will do).
+How it works: `ShSet` (bank 4) starts it, then `ShowOn` (bank 1) calls four parts in every frame: `ShFrame` (bank 6: the blocks
+move, light and dark), `ShSeq` (bank 5: which notes come now), `ShTune` (bank 3: how they sound) and `ShowPic` (bank 4: picture and sound; two pieces are inside `LowTab`, where any byte but 0 will do).
+The music is in bits of bank 5 that the picture does not use: only bit 1 of `Sparks` (the shield) and `MaskOn` (the paddles) counts there.
+`Sparks` has the nine tunes, 4 bars of eighth notes each (bits 4 to 7: 0 = no new note, or 1 to 15, see `ShMel`), and eight drum patterns, each with another
+fourth bar (bits 0, 2 and 3). `MaskOn` has the form of the songs, the chords and the runs. A bar has 32 steps of 4 frames, 3 in the third song.
 `REW_1` to `REW_3` are the levels. The demo ROMs do not have them. `ScEnd` (bank 2) fades the last picture.
 
 **A little help:** on levels 1 to 11, two misses in a row slow the whole song down, blocks and music
