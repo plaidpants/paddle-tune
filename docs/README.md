@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 58. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 59. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -242,6 +242,8 @@ Each song has its own tune for the verse, the chorus and the bridge, four bars l
 3. Falling notes, each one followed by the same low note
 4. Groups of three falling notes, which shift against the beat
 
+Each note of the tune and the chord starts after one silent frame, so that quick notes stay apart. It fades three times as fast when a chord note follows in the next step. Otherwise it rings.
+
 | After level | Speed | Verse chords | Chorus chords | Bridge chords |
 | --- | --- | --- | --- | --- |
 | 20 | 112 beats a minute | Am, F, C, G | F, C, G, Am | Dm, Am, Dm, Em |
@@ -285,7 +287,7 @@ A shield costs 4 of 16 energy. Nothing happens during the count-in or with too l
 - **Two voices.** The tune has one and drums and bass share the other. So a chord is played as a quick run, and an echo only sounds where the tune has a gap.
 - **One block per row.** A note can only come again when its row is free, about 12 steps later. Repeated notes are therefore sets, not separate blocks.
 - **Few exact pitches.** The scales are built from the 30 notes the chip plays nearly in tune.
-- **Little room.** The composer’s bank has 5 bytes left, the other banks 0 to 77, and the extra memory on the cartridge is full.
+- **Little room.** The composer’s bank has 9 bytes left, the other banks 0 to 77, and the extra memory on the cartridge is full.
 
 ## Things worth a second look
 
