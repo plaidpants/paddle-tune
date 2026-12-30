@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 56. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 57. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -220,9 +220,16 @@ Drum levels and two-color levels end on the long note instead of the chord. On a
 
 ### Losing
 
-When the energy is empty, the song stops and the screen turns dark red. All 11 rows light up from the top down, one every 8 frames, and each plays its own note. So you hear the song’s whole keyboard fall from its highest note to its lowest in about a second and a half. On a drum level you hear its drums instead. Then comes the final score.
+When a miss costs more energy than is left, the song stops and the screen turns dark red. All 11 rows light up from the top down, one every 8 frames, and each plays its own note. So you hear the song’s whole keyboard fall from its highest note to its lowest in about a second and a half. On a drum level you hear its drums instead. Then comes the final score.
 
-A full bar is 16 energy and a miss costs 2, so eight misses in a row empty it. From level 21 a miss costs 3, and six are enough.
+A full bar is 16 energy. A hit gives 1 back, and the price of a miss depends on how soon it follows the last one:
+
+| Miss | Levels 1 to 20 | From level 21 |
+| --- | --- | --- |
+| On its own | 2 | 3 |
+| Within 32 frames (half a second) of another miss | 1 | 1 |
+
+So one fast group of notes can’t empty a full bar. With misses further apart and no hit between them, the ninth one ends the game, or the sixth from level 21. When two players have a score each, the lower price also needs that player to have hit nothing in between.
 
 ### Reward songs
 
@@ -249,6 +256,12 @@ Each song has its own tune for the verse, the chorus and the bridge, four bars l
 
 Every four bars the song also picks what is heard and one of eight drum patterns. It can be the tune alone, the tune with a soft repeat, the chord alone, both together, or only drums and bass. This is how quiet parts and build-ups are made. The fourth bar of a drum pattern is different and works as a fill. A drum roll closes the long bridge. At the very end, one run goes up through all eight notes of the chord.
 
+A reward song is a little different each time. The tune, the chords, the drums and the order of the parts stay. These change:
+
+- **The runs:** the four patterns come in another order, and in half of the plays they are upside down.
+- **The answers:** in some parts a note of the chord answers the tune, in place of its soft repeat.
+- **The colors:** they start from another place.
+
 The picture is made by the music. Each note lights up its row and sends a block from the middle to both sides, with low notes at the bottom. In a bridge the blocks move from the sides to the middle. The three rows below belong to the bass, the snare and hi-hat, and the kick and tom. The colors roll through the rows and change with the parts.
 
 To hear one at once, hold SELECT on the title screen and press RESET. The level number shown there picks the song: 2, 3 or 4 plays the one after level 20, 50 or 99. The demo versions of the game don’t have these songs.
@@ -270,7 +283,7 @@ A shield costs 4 of 16 energy. Nothing happens during the count-in or with too l
 - **Two voices.** The tune has one and drums and bass share the other. So a chord is played as a quick run, and an echo only sounds where the tune has a gap.
 - **One block per row.** A note can only come again when its row is free, about 12 steps later. Repeated notes are therefore sets, not separate blocks.
 - **Few exact pitches.** The scales are built from the 30 notes the chip plays nearly in tune.
-- **Little room.** The composer’s bank has 19 bytes left, the other banks 1 to 77, and the extra memory on the cartridge is full.
+- **Little room.** The composer’s bank has 5 bytes left, the other banks 0 to 77, and the extra memory on the cartridge is full.
 
 ## Things worth a second look
 
