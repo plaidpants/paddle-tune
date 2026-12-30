@@ -59,8 +59,16 @@ FIELD_H   = ROWS*ROW_H  ; 176
 WALL_H    = 4
 LOST      = 18          ; Meter of a player who is out: an empty bar
 ENERGY    = 16          ; full energy; a miss costs 2, a hit gives 1 back
+        if RATE = 0 && AUTOPLAY = 0
+REWARD    = 1           ; songs that the game plays by itself, after these levels
+        else
+REWARD    = 0
+        endif
+REW_1     = 20
+REW_2     = 50
+REW_3     = 99
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 53          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 54          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -161,6 +169,7 @@ COL_COMP  = $9C         ; the same, played by the computer
 COL_ONE   = $2A         ; the colours of a two-colour level
 COL_TWO   = $9C
 NONE      = $FF
+SHOW      = $FE           ; as Phase, for the composer's bank: a reward song
 HIDDEN    = FIELD_H+8   ; as the line of something that does not show
 ; The shield: a press of the paddle's button. While it is up, that paddle touches
 ; every block (PadMove, bank 6)
@@ -2111,6 +2120,14 @@ ReadInput
         lda SWCHB
         lsr
         bcs NoReset
+        if REWARD
+        lsr                     ; RESET with SELECT held down: listen to one,
+        bcs RstNew              ; by the level that is set
+        ldy #22
+        jsr CallX
+        jsr ShowOn
+RstNew
+        endif
         jsr NewGame
 NoReset lda RD+BtnOld           ; bit 7: first paddle's button, 6: the second
         and #$C0                ; one's; read in bank 0, see BtnAny
@@ -2411,8 +2428,26 @@ ToCard  bit RD+Comp             ; only listening: back to its code
         else
         jmp InShow
         endif
+        if REWARD
+        ldy #21                 ; a song to listen to after some levels
+        jsr CallX
+        bmi ToCard1
+        jsr ShowOn
+ToCard1
+        endif
         lda #18
         bne EndSon1             ; always
+        if REWARD
+ShowOn  ldy #8                  ; see ShTune in bank 3
+        jsr CallM
+        jsr CallCmp
+        ldy #20
+        jsr CallX
+        lda ShBar
+        cmp #18
+        bne ShowOn
+        jmp ClearRows
+        endif
 EndSong lda #19                 ; the last note has rung out
 EndSon1 pha
         jsr ClearRows
@@ -4437,6 +4472,10 @@ ScCard  cpy #S_CARD
         bcs ScGreen
 ScBlue  lda #$9C
 ScCol   sta WR+ScoreCol
+        if REWARD
+        jmp ScEnd
+ScShim
+        endif
         if RATE = 0
         jmp ColShim
         else
@@ -4911,6 +4950,55 @@ SpMask
         .byte $00,$00,$00,$F0,$00,$00,$00,$00,$F0,$00
         .byte $00,$00,$00,$80,$3E,$00,$00,$00,$80,$3E
         .byte $00,$00,$00,$00,$00,$1F,$00,$00,$00,$00
+        if REWARD
+ScEnd   lda Playing             ; fade to black before a reward song
+        cmp #S_HOLD
+        beq *+5
+ScShimJ jmp ScShim
+        lda Timer
+        cmp #15
+        bcs ScShimJ
+        ldx SongNo              ; (as in ShSet, bank 4)
+        cpx #REW_1-1
+        beq ScFade
+        cpx #REW_2-1
+        beq ScFade
+        cpx #REW_3-1
+        bne ScShimJ
+ScFade  sta COLUP0              ; (paddles: grey)
+        sta BlCol
+        and #1                  ; (every second row in each frame)
+        ora #8
+        tax
+        inx
+ScFad1  lda RD+ColR,x
+        jsr ScDim
+        sta WR+ColR,x
+        dex
+        dex
+        bpl ScFad1
+        lda WallCol
+        jsr ScDim
+        sta WallCol
+        lda RD+WallCol2
+        jsr ScDim
+        sta WR+WallCol2
+        lda RD+ScoreCol
+        jsr ScDim
+        sta WR+ScoreCol
+        rts
+ScDim   sta Temp                ; colour A, not brighter than Timer
+        and #15
+        cmp Timer
+        lda Temp
+        bcc ScDimX
+        and #$F0
+        ora Timer
+        ldy Timer
+        bne ScDimX
+        tya
+ScDimX  rts
+        endif
         echo "Bank 2 left:", STUBS2-*
         BANK_ENDS 2
 ; ======================================================================
@@ -4934,7 +5022,13 @@ Cmp3On
         bcs Cmp3Ge2
         jmp Compose
 Cmp3Ge2 bne Extra
-CmpLate jmp Late
+CmpLate
+        if REWARD
+        cmp #SHOW
+        bne *+5
+        jmp ShTune
+        endif
+        jmp Late
 ; Two players: single blocks off the beat, in the half of the field that
 ; the last note is not in, so that each player has something to do. Takes
 ; a free row whose note is in the chord.
@@ -6418,6 +6512,146 @@ OutRow  .byte 9,8,7,6,5,0,0,0
         .byte 7,8,9,6,5,0,0,0
         .byte 10,8,7,6,5,0,0,0
 OutDrum .byte 6,4,1,0,3
+        if REWARD
+; ======================================================================
+; The reward: after level 20, 50 and 99 the game plays a song by itself, one
+; that nobody could play: a note every 4 frames. ShSet (bank 4) starts it. Then
+; ShowOn (bank 1) calls, in every frame, ShFrame (bank 6: the blocks move, light
+; and dark), ShTune (here: the notes) and ShowPic (bank 4: picture and sound).
+; Each note starts a block in the middle of its row that moves out to both sides.
+; ======================================================================
+; The reward songs. The variables are those of the rows and the blocks
+ShGlow  = Dist                  ; how bright each row is
+ShN     = Kind                  ; which song, 0 to 2
+ShBar   = Kind+1                ; -1 = the pause before, 16 = the end, 17 = pause
+ShStp   = Kind+2                ; 32 in a bar
+ShFr    = Kind+3                ; frames in a step
+ShFade  = Kind+4                ; 0 = as bright as can be, 15 = black
+ShV     = Kind+5                ; volume * 2 of both voices
+ShDc    = Kind+7                ; and how fast they fade
+ShDr    = Kind+9                ; the drum, and its pitch, which goes down
+ShF1    = Kind+10
+ShPic   = Shp                   ; 3 * 11: the left half of the picture
+ShTune  lda ShFr
+        cmp #4
+        bne ShRts
+        ldy ShBar
+        cpy #17
+        bcs ShRts
+        tya                     ; the chord: 4 bars; the second song starts in
+        clc                     ; another
+        adc ShN
+        adc ShN
+        and #3
+        sta Temp
+        lda ShStp
+        cpy #16                 ; the end: once up through all eight notes
+        bcc ShRun
+        cmp #8
+        bcc ShNote
+ShRts   rts
+ShRun   tya                     ; four patterns of 16 notes, 4 bars each
+        lsr
+        lsr
+        eor ShN
+        asl
+        asl
+        asl
+        sta Temp2
+        lda ShStp
+        and #15
+        lsr
+        ora Temp2
+        tax
+        lda ShPats,x
+        bcs *+6
+        lsr
+        lsr
+        lsr
+        lsr
+        and #15
+ShNote  tax                     ; note 0 to 7: its block ...
+        lda #14
+        sta ShGlow+3,x
+        lda ShPic+25,x
+        ora #$80
+        sta ShPic+25,x
+        stx Temp2               ; ... and its sound
+        lda Temp
+        asl
+        asl
+        asl
+        ora Temp2
+        tax
+        lda ShNotes,x
+        sta AUDF0
+        asl
+        lda #12
+        bcc *+4
+        lda #4
+        sta AUDC0
+        ldx #18
+        lda ShStp
+        and #3
+        bne *+4
+        ldx #26
+        lda ShStp               ; every second step a drum or a bass note
+        cpy #16
+        bcc ShBeat
+        ldx #30
+        stx ShV
+        eor #7                  ; (the last one of all)
+        beq ShDrum
+        rts
+ShBeat  stx ShV
+        lsr
+        bcs ShRts2
+        cpy #4                  ; the first four bars: only the bass
+        bcs ShBeat2
+        and #3
+        beq ShDrum
+ShRts2  rts
+ShBeat2 tax
+        lda ShBeats,x
+        bmi ShRts2
+ShDrum  sta ShDr                ; 0 bass, 1 kick, 2 snare, 3 hat
+        tax
+        lda ShDrV,x
+        sta ShV+1
+        lda ShDrD,x
+        sta ShDc+1
+        lda ShDrC,x
+        sta AUDC1
+        lda ShDrF,x
+        bpl ShDrum2
+        ldy Temp
+        lda ShBass,y
+ShDrum2 sta AUDF1
+        sta ShF1
+        ldy ShDrR,x             ; its row
+        lda #14
+        sta ShGlow,y
+        lda ShPic+22,y
+        ora #$80
+        sta ShPic+22,y
+        rts
+; the notes of the four chords, A minor, F, C and G: AUDF, bit 7 = waveform 4
+ShNotes .byte 23,19,15,11,$9D,$97,$91,$8E
+        .byte 29,23,19,14,11,$9D,$91,$8E
+        .byte 31,26,19,15,$9D,$97,$93,$8E
+        .byte 26,20,17,14,$9F,$9A,$93,$8F
+ShBass  .byte 18,23,15,16
+ShPats  .byte $01,$23,$45,$67,$65,$43,$21,$23
+        .byte $02,$13,$24,$35,$46,$57,$64,$53
+        .byte $73,$63,$53,$43,$74,$64,$54,$65
+        .byte $74,$27,$42,$74,$27,$42,$75,$75
+ShBeats .byte 1,NONE,3,0,2,0,3,1,0,1,3,0,2,0,3,2
+ShDrV   .byte 20,28,25,12
+ShDrD   .byte 1,4,5,4
+ShDrC   .byte 1,6,8,8
+ShDrF   .byte NONE,3,7,0
+ShDrR   .byte 2,0,1,1
+        endif
         echo "Bank 3 left:", STUBS3-*
         BANK_ENDS 3
 ; ======================================================================
@@ -7972,11 +8206,89 @@ LenStac lda #STACC
         bne LenSet
 ; Is it a low pitch? As in ScaleF, bit 5 does not count
 LowTab
+        if REWARD
+; 64 to 127 and 192 to 255 are all low: any byte but 0 will do there, so two
+; parts of the reward songs' picture and sound are in them. No 0 in these!
+PITCH   SET 0
+        REPEAT 64
+        .byte ((PITCH & $1F) >= LOWNOTE)
+PITCH   SET PITCH+1
+        REPEND
+ShSound lda ShV,x               ; both voices fade
+        lsr
+        sta AUDV0,x
+        lda ShV,x
+        sec
+        sbc ShDc,x
+        bcc *+4
+        sta ShV,x
+        dex
+        bpl ShSound
+        lda ShDr                ; the kick drum falls
+        cmp #1
+        bne ShPict
+        lda ShF1
+        adc #3
+        sta ShF1
+        sta AUDF1
+ShPict  lda INTIM
+        bne ShPict
+        ldy #8
+ShTop   sta WSYNC
+        sta VBLANK              ; (A = 0)
+        dey
+        bne ShTop
+        ldx #10
+ShRow   sta WSYNC               ; two dark lines between the rows
+        sty PF0                 ; (Y = 0)
+        sty PF1
+        sty PF2
+        jmp ShRow2
+        ds LowTab+128-*,1
+        ds 64,0
+ShRow2  txa                     ; the colours roll through the rows
+        asl
+        asl
+        asl
+        asl
+        sta Temp
+        lda Frame
+        asl
+        adc Temp
+        and #$F0
+        sta Temp
+        lda ShGlow,x
+        sec
+        sbc ShFade
+        beq ShHue2
+        bcs ShHue
+        tya
+        beq ShHue2
+ShHue   ora Temp
+ShHue2  sta COLUPF
+        ldy #14
+        sta WSYNC
+        lda ShPic,x
+        sta PF0
+        lda ShPic+11,x
+        sta PF1
+        lda ShPic+22,x
+        sta PF2
+ShLine  sta WSYNC
+        dey
+        bne ShLine
+        dex
+        bmi *+5
+        jmp ShRow
+        jmp ShPicX
+        ds LowTab+256-*,1
+        else
 PITCH   SET 0
         REPEAT 256
         .byte (PITCH >= $C0) || ((PITCH < $80) && ((PITCH & $1F) >= LOWNOTE || PITCH >= $40))
 PITCH   SET PITCH+1
         REPEND
+        endif
 StacBar .byte 2,4,6,NONE        ; third bar of the verse, first or third of the chorus
 ; pop, samba, disco, waltz, habanera, bossa, slow 12/8, house, ballad, dembow
 StacSty .byte 1,1,1,1,1,0,0,1,0,1
@@ -8087,7 +8399,12 @@ XCard   inc SongNo
         lda #S_CARD
         ldy #CODETIME+90
         bne XEnd1               ; always
-XEnd    lda #0
+XEnd    if REWARD
+        cpy #20
+        beq ShowPic
+        bcs ShSet
+        endif
+        lda #0
         sta Note
         sta Sub
         sta SubH
@@ -8098,6 +8415,78 @@ XEnd1   sta Playing
         sty Timer
         rts
 BarTab4 .byte 16,16,16,12,16,16,12,16,12,16
+        if REWARD
+; Does this level earn a reward song (Y = 21)? Or play one anyway (22). Minus: no
+ShSet   ldx SongNo
+        lda #0
+        cpy #22
+        beq ShSet1
+        cpx #REW_1-1
+        beq ShSet2
+        lda #1
+        cpx #REW_2-1
+        beq ShSet2
+        lda #2
+        cpx #REW_3-1
+        beq ShSet2
+        lda #NONE
+        rts
+ShSet1  dex                     ; (on the title: the level that is set, 2 to 4)
+        txa
+        and #3
+        cmp #3
+        bne ShSet2
+        lda #0
+ShSet2  pha
+        lda #SHOW
+        sta Phase
+        lda #0
+        ldx #32
+ShClr   sta ShPic,x
+        dex
+        bpl ShClr
+        ldx #2*ROWS-1
+ShClr2  sta Dist,x
+        dex
+        bpl ShClr2
+        stx ShBar               ; -1
+        lda #15
+        sta ShFade
+        lda #1
+        sta ShFr
+        sta ShDc
+        pla
+        sta ShN
+        rts
+; A frame of a reward song. Two parts are in LowTab, where there was room
+ShowPic lda INTIM
+        bne ShowPic
+        lda #2
+        sta WSYNC
+        sta VBLANK
+        sta VSYNC
+        sta WSYNC
+        sta WSYNC
+        lsr
+        sta CTRLPF              ; mirrored
+        lda #43
+        sta WSYNC
+        sta TIM64T
+        ldx #0
+        stx VSYNC
+        inx
+        jmp ShSound
+ShPicX  sta WSYNC
+        sty PF0
+        sty PF1
+        sty PF2
+        lda #%10000010
+        sta VBLANK
+        lda #46                 ; as after every picture, see Overscan
+        sta TIM64T
+        inc Frame
+        rts
+        endif
 KitOfs4 .byte 0,11,22,33
 KitTab  KIT_TABLE
         echo "Bank 4 left:", STUBS4-*
@@ -8482,6 +8871,11 @@ Extra6  dey
         dey
         bne *+5
         jmp FliAny6
+        if REWARD
+        dey
+        beq *+5
+        jmp ShFrame
+        endif
         jmp GrvPick             ; goes on with Drift
 
 ; The paddle's height: less on later levels, 4 more for each step of the
@@ -10007,6 +10401,53 @@ ShUp2   lda Timer
         ora #1
         sta WR+PadTop2
 ShNone  rts
+        endif
+        if REWARD
+; The blocks and the light of a reward song, see ShTune in bank 3
+ShRts6  rts
+ShFrame lda SWCHA               ; a button: enough
+        and #$CC
+        eor #$CC
+        beq ShOn
+        lda #17
+        sta ShBar
+ShOn    dec ShFr
+        bne ShRts6
+        lda #4
+        sta ShFr
+        ldx #10                 ; everything moves out by one
+ShMove  lda ShGlow,x
+        cmp #7
+        bcc *+4
+        dec ShGlow,x
+        lsr ShPic+22,x
+        rol ShPic+11,x
+        ror ShPic,x
+        dex
+        bpl ShMove
+        ldy ShBar
+        inc ShStp
+        lda ShStp
+        cmp #32
+        bcc ShOn2
+        lda #0
+        sta ShStp
+        iny
+ShOn2   sty ShBar
+        cpy #16                 ; dark in the pauses
+        bcc ShLight
+        bne ShDark
+        cmp #16
+        bcc ShLight
+ShDark  lda ShFade
+        cmp #15
+        bcs ShRts6
+        inc ShFade
+        rts
+ShLight lda ShFade
+        beq ShRts6
+        dec ShFade
+        rts
         endif
         echo "Bank 6 left:", STUBS6-*
         BANK_ENDS 6

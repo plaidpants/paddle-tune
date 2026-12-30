@@ -27,6 +27,7 @@ are never more than two players. In Stella, open `game.bin`; it detects the padd
 | Give player 2 back to the computer | SELECT | F1 |
 | Level to start at, 1 to 20 (on the title) | SELECT | F1 |
 | Back to the title | RESET | F2 |
+| Listen to a reward song (on the title) | hold SELECT, press RESET | hold F1, press F2 |
 | Two players, a score each (versus) | TV TYPE on COLOR | F3 |
 | Two players, one score (team) | TV TYPE on B/W | F4 |
 | Player 1's paddle: normal / reversed | left DIFFICULTY on B / A | F6 / F5 |
@@ -190,6 +191,15 @@ notes for each keyboard (`BassF`). The graph (`Tally`) plays the note of each ro
 **Within reach:** the last steps of each part stay empty (`CmpNow`), so there is time to get to
 the start of the next one. On a split keyboard the tune changes between the two parts near
 the split (`HandL2`, `HandR`).
+
+**Reward songs:** after levels 20, 50 and 99 the picture fades to black, and after a pause the game plays a song by itself, about 35 seconds
+long and with far too many notes to play. Every note sends a block from the middle of its row to both sides, in colors that
+roll through the rows. Then it fades to black, and the game goes on. A paddle button ends it early.
+To hear one at once: on the title hold SELECT (F1) and press RESET (F2). SELECT moves the level on by one each time,
+and the level it shows picks the song: 2 is the one of level 20, 3 of level 50, 4 of level 99.
+How it works: `ShSet` (bank 4) starts it, then `ShowOn` (bank 1) calls three parts in every frame: `ShFrame` (bank 6: the blocks
+move, light and dark), `ShTune` (bank 3: the notes, with `ShNotes`, `ShPats`, `ShBeats`) and `ShowPic` (bank 4: picture and sound; two pieces are inside `LowTab`, where any byte but 0 will do).
+`REW_1` to `REW_3` are the levels. The demo ROMs do not have them. `ScEnd` (bank 2) fades the last picture.
 
 **A little help:** on levels 1 to 11, two misses in a row slow the whole song down, blocks and music
 together, by one small step per beat, until you have hit four in a row. At most 13% on level 1,
