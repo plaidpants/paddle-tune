@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 52. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 53. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -53,29 +53,35 @@ The first two digits are the level. The other four are below.
 | Digit | What it decides |
 | --- | --- |
 | Level (two digits) | Tempo, paddle size, the waves, how many parts. It also shifts the scale and the groove, so they change from level to level. |
-| 1st | Odd: the verses have a one-note bass, with a pop, samba, disco, house or dembow groove. |
+| 1st | 5 to 9: notes echo in the verses. 0 to 4: the chorus has accents in threes, from level 3 on, with a pop, disco or house groove. Odd: the verses also have a one-note bass, with a pop, samba, disco, house or dembow groove. |
 | 2nd | Even or odd: the scale’s first or second keyboard. Odd also gives a slow opener (two bars of just the beat) from level 2 on, with a pop, samba, disco, habanera, house or dembow groove. |
 | 3rd | The groove: 3 × (level − 1) + this digit. The last digit of the result is the groove’s number. |
 | 4th | The scale: (level − 1) + this digit, last digit of the result. From level 2 on: 2, 3, 6 or 7 gives a first verse with few notes, and 4 to 7 a second verse that is the first one upside down. |
 | All four | The tune, the rhythm and the order of the chords in each part. |
 
-Level and 4th digit together also decide three effects. Take (level − 1) + the 4th digit:
+Level and 4th digit together also place the staccato (clipped notes). Divide (level − 1) + the 4th digit by 4 and take what is left over:
 
-- **Odd:** notes echo in the verses.
-- **Even:** the chorus has accents in threes, from level 3 on, with a pop, disco or house groove.
-- **Divided by 4, what is left over:** 0 puts staccato (clipped notes) in the third bar of the verse, 1 in the first bar of the chorus, 2 in the third bar of the chorus, 3 nowhere. The bossa, slow 12/8 and ballad grooves never have it.
+- **0:** in the third bar of the verse
+- **1:** in the first bar of the chorus
+- **2:** in the third bar of the chorus
+- **3:** nowhere
 
-Example, 022174: level 2. The 4th digit gives scale 1 + 4 = 5, A minor with 5 notes. The 3rd gives groove 3 + 7 = 10, so 0, pop. The 2nd is odd, so the second keyboard and a slow opener. The song also has a mirrored second verse, echoes, and staccato in the first bar of the chorus.
+The bossa, slow 12/8 and ballad grooves never have staccato.
+
+Example, 022174: level 2. The 4th digit gives scale 1 + 4 = 5, A minor with 5 notes. The 3rd gives groove 3 + 7 = 10, so 0, pop. The 2nd is odd, so the second keyboard and a slow opener. The song also has a mirrored second verse, and staccato in the first bar of the chorus. The 1st digit is 2, so nothing echoes.
+
+To hear the 1st digit at work, try 075040 and 096120 (echo), or 032446 and 061329 (accents in threes).
 
 ### Effects that are tied together
 
 Because several effects read the same digit, some combinations can never happen.
 
-- **Echo depends on the scale.** Only A minor, C major with B, the two 5-note minor scales and the eastern scale ever echo. Only the other five can have accents in threes.
+- **Echo or accents, never both.** The 1st digit gives a song one or the other. Either can come with any scale.
 - **The slow opener needs the second keyboard.** A song on a scale’s first keyboard never has one.
-- **Both alternate from level to level.** The next level adds 37 to the first two digits, which turns the 2nd digit from odd to even or back. In one game, echoes and second keyboards therefore always fall on the same levels, or never do.
+- **Second keyboards come on every other level.** The next level adds 37 to the first two digits, which turns the 2nd digit from odd to even or back.
+- **Staccato goes with the scale.** Scales with an even number have it in a third bar. Scales with an odd number have it in the first bar of the chorus or not at all.
 
-Of all codes on a level from 3 up, 50% echo, 40% have few notes, 40% a mirrored verse, 30% a slow opener, 25% a one-note bass and 15% accents in threes. Drum levels have none of these.
+Of all codes on a level from 3 up, 50% echo, 40% have few notes, 40% a mirrored verse, 30% a slow opener, 25% a one-note bass and 15% accents in threes. Drum levels have none of these, and two-color levels only the one-note bass.
 
 ## How a note is chosen
 
@@ -178,6 +184,8 @@ Volumes go up to 15. The first two steps of a bar are 1 louder, and a bridge is 
 
 Playing well fills out the beat: the multiplier picks a busier drum pattern. [Beats and drums](beats-and-drums.md) lists which.
 
+The one-note bass can also be seen: the walls pulse with it, except when two players have a score each.
+
 ## Special levels
 
 ### Two colors
@@ -214,32 +222,27 @@ Drum levels and two-color levels end on the long note instead of the chord. On a
 
 On levels 1 to 11, two misses in a row slow blocks and music together, until you hit four in a row. The most is 6 frames a beat on level 1 and 1 frame on levels 10 and 11.
 
-## The button’s powers
+A miss also turns the walls red for a moment, except when two players have a score each.
 
-Pressing your paddle’s button during a song spends energy on a power. RESET on the title screen picks which one; random gives another power for each song. Both players have the same one.
+## The shield
 
-| Power | Costs, of 16 energy | Lasts | What it does to blocks and music |
-| --- | --- | --- | --- |
-| Shield | 4 | 10 steps, two and a half beats | Every block that arrives bounces off and plays its note, but gives no points or energy. |
-| Wide paddle | 3 | 15 steps, almost four beats | The paddle is more than half as high again. The music stays the same. |
-| Slow motion | 4 | 15 steps, almost four beats | Blocks, tune and backing slow down together, by up to 12 frames a beat. The pitch of the notes stays the same. Then the tempo climbs back by 4 frames on each beat. |
+Pressing your paddle’s button during a song puts up a shield for 10 steps, two and a half beats. Every block that arrives bounces off and plays its note, so the tune has no holes, but it gives no points or energy.
 
-Nothing happens during the count-in or with too little energy. With two players, slow motion acts on both, and only one can run at a time.
+A shield costs 4 of 16 energy. Nothing happens during the count-in or with too little energy.
 
 ## What limits the machine
 
 - **Two voices.** The tune has one and drums and bass share the other. So a chord is played as a quick run, and an echo only sounds where the tune has a gap.
 - **One block per row.** A note can only come again when its row is free, about 12 steps later. Repeated notes are therefore sets, not separate blocks.
 - **Few exact pitches.** The scales are built from the 30 notes the chip plays nearly in tune.
-- **Little room.** The composer’s bank has 305 bytes left, the other banks 5 to 77, and the extra memory on the cartridge is full.
+- **Little room.** The composer’s bank has 305 bytes left, the other banks 5 to 136, and the extra memory on the cartridge is full.
 
 ## Things worth a second look
 
-Three things in the code stand out. None is a crash.
+Two things in the code stand out. Neither is a crash.
 
-1. **Echo and accents depend on the scale**, because both come from the same sum. Half of the scales can never echo. Another digit of the code would mix them freely, but codes would then sound different from today.
-2. **The wave lists of levels 5 and 10 are never used**, because those are drum levels. That is 8 bytes.
-3. **A test for longer notes does nothing.** Version 46 gave low notes a sound of their own, and since then the test that lets one waveform ring longer in loud bars never finds a note. That is a few more bytes.
+1. **The wave lists of levels 5 and 10 are never used**, because those are drum levels. That is 8 bytes.
+2. **A test for longer notes does nothing.** Version 46 gave low notes a sound of their own, and since then the test that lets one waveform ring longer in loud bars never finds a note. That is a few more bytes.
 
 ## Where to find it in the source
 
@@ -263,6 +266,6 @@ All names are labels in `game.asm`.
 | Song code to scale and groove | 6 | `XSeed`, `SeedSet` |
 | Tempo | 6 | `Drift`, `DrfMiss`, `WaveTmp` |
 | Drum levels | 7 | `Drm`, `DrmPats` |
-| Button powers: cost and length, wide paddle, random pick | 4, 6 | `ShPay`, `PwCost`, `PwLen` (4), `PadPow`, `SeedPw` (6) |
+| Shield | 4, 6 | `XShld`, `ShPay` (4), `ShUp6` (6) |
 
 The scales, keyboards and grooves are easier to read and change in `tester/music.py`, which makes the tables for the source.
