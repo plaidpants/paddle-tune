@@ -10,12 +10,12 @@ u8 rd(u16 a){
  if(a&0x80){ if(a&0x200){ if(a==0x284){ll e=cyc-1-timc; if(e<1)return timv; if(e<=timv*64)return timv-1-(e-1)/64; return (255-(e-timv*64-1))&255;}
    if(a==0x280)return btn?0x7f:0xff; if(a==0x282)return 0x3f; return 0xff;} return ram[a&0x7f];}
  if((a&15)==9)return (cyc/76-rel)>=176-60?0x80:0; if((a&15)==8)return (double)(cyc/76-rel)>=pad?0x80:0; return 0;}
-void wr(u16 a,u8 v){
+extern FILE*tr; extern int show; void wr(u16 a,u8 v){
  if(a&0x1000){a&=0xfff; if(a>=0xff4&&a<=0xffb)bank=a-0xff4; if(a<0x80)sc[a]=v; return;}
  if(a&0x80){ if(a&0x200){if(a==0x296){timv=v;timc=cyc;} return;} ram[a&0x7f]=v; return;}
- if(a==0x19)av0=v&15; if(a==0x1a)av1=v&15;
+ if(tr&&show&&a>=0x15&&a<=0x1a)fprintf(tr,"%lld W %d %d\n",cyc,a,v); if(a==0x19)av0=v&15; if(a==0x1a)av1=v&15;
  if(a==2)wsync=1; else if(a==0){ if((v&2)&&!vs){int n=cyc/76-last; if(nl>2&&n!=262)oddl++; nl++; last=cyc/76;} vs=v&2;} else if(a==1&&!(v&128))rel=cyc/76;}
-u16 pc; u8 A,X,Y,SP=255,P=0x30; 
+FILE*tr=0; int show=0,jumped=0; ll lF=0; u16 pc; u8 A,X,Y,SP=255,P=0x30; 
 #define NZ(v) (P=(P&~0x82)|((v)&0x80)|((v)?0:2))
 #define C_ (P&1)
 void push(u8 v){wr(0x100+SP--,v);} u8 pop(){return rd(0x100+ ++SP);}
@@ -68,10 +68,10 @@ double un(){return (rand()+1.0)/(RAND_MAX+2.0);} double gauss(double s){return s
 int main(int n,char**v){ FILE*f=fopen(v[1],"rb");fread(rom,1,32768,f);fclose(f); syms=calloc(1,1<<20);syms[0]='\n';f=fopen(v[2],"r");fread(syms+1,1,(1<<20)-2,f);fclose(f);
  int N=atoi(v[3]),seed=atoi(v[4]),human=v[5][0]=='h';double V=atof(v[6]);int REACT=atoi(v[7]);double AIM=atof(v[8]);int START=atoi(v[9]);int CODE=strtol(v[10],0,16);int quiet=n>11;srand(seed);memset(sc,0x5a,128);
  int Main=S("MainLoop"),Hit=S("Hit"),Miss=S("Miss"),ShowPic=S("ShowPic"),ShBar=S("ShBar"),Kind=S("Kind"),Dist=S("Dist"),Pl=S("Playing"),SN=S("SongNo"),DiagD=S("DiagD"),DiagRow=S("DiagRow"),DiagS=S("DiagS"),Arc=S("ArcMode"),Met=S("Meter"),Sc=S("Score"),Tim=S("Timer"),Sd=S("SongSd"),Start=S("Start");
- int hl=getenv("HL")!=0,BB=S("BBar"),BS=S("BStep"),PR=S("PendRow"),MA=S("MisAt"),vl=getenv("VL")!=0; pc=Start; int done=0,hits=0,mis=0,since=0,has=0,h0=0,m0=0,minm=99,pst=-1; double aim=0,vel=0; int tgt=-1; ll lc=0;int ln=0; int f0=0;
+ int hl=getenv("HL")!=0,BB=S("BBar"),BS=S("BStep"),PR=S("PendRow"),MA=S("MisAt"),vl=getenv("VL")!=0; if(getenv("TR"))tr=fopen(getenv("TR"),"w"); pc=Start; int done=0,hits=0,mis=0,since=0,has=0,h0=0,m0=0,minm=99,pst=-1; double aim=0,vel=0; int tgt=-1; ll lc=0;int ln=0; int f0=0;
  while(nl<N){
   if(bank==1&&pc==Hit){hits++; if(hl)printf("H %d.%d r%d\n",(signed char)Z(BB),Z(BS),Z(PR));} else if(bank==1&&pc==Miss)mis++;
-  else if(bank==4&&pc==ShowPic&&Z(ShBar)<111)Z(ShBar)=111;
+  else if(bank==4&&pc==ShowPic&&!tr&&Z(ShBar)<111)Z(ShBar)=111; else if(bank==4&&pc==ShowPic&&tr){show=1; if(Z(ShBar)>112)return 0; if(cyc-lF>100)fprintf(tr,"%lld F %d %d %d\n",cyc,(signed char)Z(ShBar),(signed char)Z(ShBar+1),Z(ShBar+2)); lF=cyc; if(getenv("FROM")&&!jumped){jumped=1;Z(ShBar)=atoi(getenv("FROM"));sc[S("Rand")]=0x11;sc[S("Rand")+1]=0x22;} if(getenv("TO")&&(signed char)Z(ShBar)>=atoi(getenv("TO"))&&(signed char)Z(ShBar)<112)return 0;}
   else if(bank==0&&pc==Start&&nl>5){printf("RESTART frame %d\n",nl);return 1;}
   else if(bank==0&&pc==Main){
    btn=10+seed%50<=nl&&nl<14+seed%50; int p=Z(Pl);

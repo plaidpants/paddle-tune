@@ -72,7 +72,7 @@ REW_3     = 99
 LEVELS    = 24          ; steps of difficulty: the first 10 levels one each, the
                         ; others spread out up to level 75, see LevFrom
 COSTLY    = 22          ; from this step on (level 51) a miss costs 3
-VERSION   = 58          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 59          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -605,6 +605,32 @@ ShSeq3  and #7
         rts
         endif
         if REWARD
+        if {1} == 3
+        org $4FC6
+        rorg $FFC6
+; How long is the note? If the chord plays in the next step, it fades fast, or else it rings
+ShLong  lda ShTex,x
+        and ShBit+1,y
+        cmp #16
+        lda #1
+        bcc *+4
+        lda #3
+        sta ShDc
+        rts
+ShBlock lda #14
+        sta ShGlow,x
+        bit ShBr                ; the bridge: from the sides
+        bmi ShBlk2
+        lda ShPic+22,x
+        ora #$80
+        sta ShPic+22,x
+        rts
+ShBlk2  lda ShPic,x
+        ora #$10
+        sta ShPic,x
+        rts
+        echo "Bank 3, second part left:", $FFEE-*
+        endif
         if {1} == 1 || {1} == 5
         org ({1}+1)*$1000+CallSeq-$F000
         rorg CallSeq
@@ -6684,10 +6710,11 @@ ShTune  lda ShFr
         bcs ShRts
         cmp #8
         bcs ShRts
+        ldx #1
+        stx ShDc                ; (they ring)
         eor #7
-        bne *+6
-        lda #1                  ; (and a bass note)
-        sta ShEv
+        bne *+4
+        stx ShEv                ; (and a bass note)
         ldy #30
         bne ShChord             ; always
 ShRts   rts
@@ -6708,7 +6735,8 @@ ShPlay  tya
         and #%00001100
         beq ShTune2
         ldx #7
-ShTune2 lda ShTex,x
+ShTune2 jsr ShLong
+        lda ShTex,x
         and ShBit,y
         beq ShDrum
         cmp #16
@@ -6724,26 +6752,29 @@ ShTune2 lda ShTex,x
         lsr
         sta Temp2
         lda ShMel-1,x
-        ldx Temp2
         cpy #1                  ; softer the second time
-        ldy #28
+        ldy #30
         bcc ShNote
-        ldy #15
+        ldy #17
         bne ShNote              ; always
 ShArp0  bcc ShDrum
 ShArp   ldy ShArV,x             ; the chord
-ShChord lda ShAf
-        ldx ShAr
-; note A * 8, bit 2 = waveform 4, volume Y, place X, 0 to 7
+ShChord lda ShAr
+        sta Temp2
+        lda ShAf
+; note A * 8, bit 2 = waveform 4, volume Y, place Temp2, 0 to 7
 ShNote  lsr
         lsr
         lsr
+        ldx #0                  ; silent for one frame, so that each note has a
+        stx AUDV0               ; clean start (ShSound)
         sta AUDF0
         lda #12
         bcc *+4
         lda #4
         sta AUDC0
         sty ShV
+        ldx Temp2               ; its place
         inx
         inx
         inx
@@ -6759,6 +6790,8 @@ ShDrum  lda ShEv                ; bits 2, 3 and 0
         sty ShV+1
         lda ShDrD-1,x
         sta ShDc+1
+        lda #0                  ; (no new pitch as loud as the old one was)
+        sta AUDV1
         lda ShDrC-1,x
         sta AUDC1
         lda ShDrF-1,x
@@ -6776,18 +6809,7 @@ ShDrum2 sta AUDF1
         sta ShF1
         lda ShDrR-1,x           ; its row
         tax
-ShBlock lda #14
-        sta ShGlow,x
-        bit ShBr                ; the bridge: from the sides
-        bmi ShBlk2
-        lda ShPic+22,x
-        ora #$80
-        sta ShPic+22,x
-        rts
-ShBlk2  lda ShPic,x
-        ora #$10
-        sta ShPic,x
-        rts
+        jmp ShBlock
 ; the chords' bass notes
 ShBass  .byte 18,23,15,16,23,24         ; and their bass, low
         .byte 23,29,19,20,17,15         ; and high (waveform 12)
@@ -6795,8 +6817,8 @@ ShMel   .byte 208,184,160,152,136,120,112,88,252,236,212,188,156,140,116
 ; when the tune plays (bits 0 to 3: step 0 to 3 of four) and when the chord does
 ; (bits 4 to 7, also where the tune has no new note)
 ShTex   .byte $01,$05,$F1,$F0,$F5,$50,$00,$41
-ShArV   .byte 16,16,14,22,16,18,16,14 ; how loud the chord is
-ShBit   .byte $11,$22,$44,$88
+ShArV   .byte 16,16,18,27,20,18,16,18 ; how loud the chord is
+ShBit   .byte $11,$22,$44,$88       ; (then bit 4 must be set, see ShLong)
 ShDrV   .byte 20,28,25,12,17,26,14
 ShDrD   .byte 1,4,5,4,1,3,1
 ShDrC   .byte 1,6,8,8,12,6,8
@@ -8379,8 +8401,10 @@ ShSound lda ShV,x               ; both voices fade
         bcc *+4
         sta ShV,x
         dex
-        bpl ShSound
-        lda ShDr                ; the kick drum falls
+        bmi ShKick
+        ldy ShFr                ; a tune's note starts one frame later, after
+        bne ShSound             ; the silence
+ShKick  lda ShDr                ; the kick drum falls
         cmp #2
         bne ShPict
         lda ShF1
@@ -8401,11 +8425,11 @@ ShRow   sta WSYNC               ; two dark lines between the rows
         sty PF2
         txa                     ; the colours roll through the rows
         asl
-        asl
         jmp ShRow2
         ds LowTab+128-*,1
         ds 64,0
 ShRow2  asl
+        asl
         asl
         sta Temp
         lda Frame

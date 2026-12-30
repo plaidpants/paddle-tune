@@ -204,6 +204,8 @@ sides, in the bridge from the sides to the middle, and each part has other color
 Level 99 comes again and again, with its song after each time.
 The songs are a little different each time: the tune, the chords and the drums stay, but the runs around the tune, the notes that answer it in some
 parts and the order of the colors change (`Rand`, set in `ShSet` from the frame counter; `ShRun`).
+Each note of the tune and the chord starts after one silent frame, and fades faster if another one comes in the next step (`ShLong`), so that
+fast notes stay apart and long ones ring.
 To hear one at once: on the title hold SELECT (F1) and press RESET (F2). SELECT moves the level on by one each time,
 and the level it shows picks the song: 2 is the one of level 20, 3 of level 50, 4 of level 99.
 How it works: `ShSet` (bank 4) starts it, then `ShowOn` (bank 1) calls four parts in every frame: `ShFrame` (bank 6: the blocks
@@ -393,6 +395,14 @@ The high score lasts until the console is switched off.
       mkdir -p rom && dasm ../../game.asm -f3 -I../../vcs -orom/k0.bin -srom/k0.sym
       python3 tab.py rom 20 1,10,20,30
       python3 chain.py rom 10 1 ord,exp
+
+  It also records the sound of a reward song: `TR` makes `fs` write down the sound registers, `seg.py` cuts out some bars
+  (the song after level 20 starts at bar 28) and `tia.c` turns them into sound (16 bit, mono, 31440 samples a second):
+
+      gcc -O2 -o tia tia.c
+      TR=trace ./fs rom/k0.bin rom/k0.sym 60000 1 human 12 10 4 20 0x1234
+      python3 seg.py trace part 28 36
+      ./tia part out.raw
 
 - `tester/xbank.py` lists code that may refer to a label in another bank; some hits are harmless.
 - `sound-test/` is a listening test for the drum kit, with recordings.
