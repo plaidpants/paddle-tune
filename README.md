@@ -192,6 +192,9 @@ notes for each keyboard (`BassF`). The graph (`Tally`) plays the note of each ro
 the start of the next one. On a split keyboard the tune changes between the two parts near
 the split (`HandL2`, `HandR`).
 
+**Lost:** when the life bar is empty, the screen turns dark red and all rows light up from the top down, each with its note. Then comes the final score.
+Eight misses in a row empty a full bar; in the fast parts of the late levels that takes little more than a second.
+
 **Reward songs:** after levels 20, 50 and 99 the picture fades to black, and after a pause the game plays a song by itself, about 3 minutes
 long and with far too many notes to play. Each of the three has its own verse, chorus and bridge, quiet parts, build-ups with a drum roll and a
 last run up to the top. The third is faster (150 beats a minute, the others 112). Every note sends blocks from the middle of its row to both

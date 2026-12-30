@@ -68,7 +68,7 @@ REW_1     = 20
 REW_2     = 50
 REW_3     = 99
 LEVELS    = 24          ; difficulty stops rising after this many
-VERSION   = 55          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 56          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -628,6 +628,14 @@ ShSeq3  and #7
         jsr PadMove
         sta $FFF4
         rts
+        endif
+        if {1} == 1
+        org $2FDA
+        rorg $FFDA
+LightRow lda #3                 ; three blocks, and the note of their row
+        sta Kind,x
+        sta Dist,x
+        jmp PlayNote
         endif
         if {1} == 1 || {1} == 6
         org ({1}+1)*$1000+CallM-$F000
@@ -2458,13 +2466,24 @@ BtSong                          ; the code of the song you just finished stays
 BtSong1 lda Timer
         beq BtNow
         dec Timer
+        ldx Playing             ; lost: the rows light up from the top down, with
+        cpx #S_OVER             ; their notes
+        bne BtX
+        lsr
+        bcs BtX
+        lsr
+        bcs BtX
+        lsr
+        bcs BtX
+        tax
+        dex
+        jmp LightRow
 BtX     rts
 BtNow   lda Playing
         cmp #S_TALLY
         beq Tally
         cmp #S_HOLD
-        bne *+5
-        jmp ToCard
+        beq ToCard
         cmp #S_CARD
         beq NextSong
         cmp #S_OVER
@@ -2481,10 +2500,7 @@ Tally   ldx Note
         adc Misses
         cmp #ROWS
         bcs TallyEnd
-        lda #3                  ; three blocks, and the note of their row
-        sta Kind,x
-        sta Dist,x
-        jsr PlayNote
+        jsr LightRow
         inc Note
         lda #9
         sta Timer
@@ -4490,6 +4506,11 @@ NoFlH   lda FlashM
         dec FlashM
         lda #COL_MISS           ; a miss: red walls for a moment
         sta WallCol
+        ldy Playing             ; lost: all of it dark red
+        cpy #S_OVER
+        bne NoFlM
+        lda #$40
+        sta COLUBK
 NoFlM   lda RD+Two
         bne ColTwoP
         ldy Playing             ; one player: the paddle is the ball, but not
@@ -6754,7 +6775,7 @@ ShBass  .byte 18,23,15,16,23,24         ; and their bass, low
 ShMel   .byte 208,184,160,152,136,120,112,88,252,236,212,188,156,140,116
 ; when the tune plays (bits 0 to 3: step 0 to 3 of four) and when the chord does
 ; (bits 4 to 7, also where the tune has no new note)
-ShTex   .byte $01,$05,$D1,$F0,$F5,$50,$00,$41
+ShTex   .byte $01,$05,$F1,$F0,$F5,$50,$00,$41
 ShArV   .byte 16,16,14,22,16,18,16,14 ; how loud the chord is
 ShBit   .byte $11,$22,$44,$88
 ShDrV   .byte 20,28,25,12,17,26,14
@@ -7775,9 +7796,9 @@ XOver   jsr ClearX
         sta Meter
         lda #S_OVER
         sta Playing
-        lda #150
+        lda #ROWS*8+7
         sta Timer
-        lda #60
+        lda #ROWS*8+7           ; (red walls)
         sta FlashM
         lda #0
         sta SpTune              ; picks the tune of the final score
@@ -10643,7 +10664,7 @@ ShMove  lda ShGlow,x
         lsr ShPic+22,x
         rol ShPic+11,x
         ror ShPic,x
-        bcc ShMove3             ; (always: bits 0 to 3 are 0)
+        jmp ShMove3
 ShMove2 asl ShPic,x
         ror ShPic+11,x
         rol ShPic+22,x
