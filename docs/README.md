@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 60. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 61. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -41,7 +41,7 @@ A song is a verse and a chorus, four bars each, played twice. From level 7 a thi
 | Verse | 4 | Fewer notes: rows of 3 or 4 become 2 and 1. The fourth bar has only single notes. | Thin beat, soft, growing louder into the chorus |
 | Chorus | 4 | Its own tune, chords and wave. It starts on the first beat and comes back the same each time. | Full beat, loud |
 | Second verse | 4 | The same tune with another kind of block, or the first verse upside down | As the first verse |
-| Bridge, from level 7 | 4 | A tune of its own | A related groove, the softest part. In major and dorian songs the chords circle around a darker home note. |
+| Bridge, from level 7 | 4 | A tune of its own | A related groove, the softest part. In major and mixolydian songs the chords circle around a darker home note. |
 | Closing | 2 | Four notes that walk down to the key note, then one of four endings | Drums and bass lead home, then a run of six notes |
 
 Inside a part the bars go A, A, B, A: the same rhythm and tune shape comes back, fitted to the chord of each bar.
@@ -111,9 +111,9 @@ The last bar before the closing always takes chord 3, so that a song ends 3, 4, 
 
 ### Low and high parts
 
-Eleven of the 20 keyboards are split into a low and a high part, and the low part plays differently:
+Ten of the 20 keyboards are split into a low and a high part, and the low part plays differently:
 
-- **Bass keyboards (7):** the low part gets single notes on the first beat and the middle of the bar. The tune stays in the high part.
+- **Bass keyboards (6):** the low part gets single notes on the first beat and the middle of the bar. The tune stays in the high part.
 - **Answer keyboards (4):** both parts have a tune and take turns within the bar. The low one answers in the second half, or plays the start and the end of the bar when the split is near the top.
 
 The tune only changes parts when there is time to move the paddle.
@@ -286,7 +286,7 @@ A shield costs 4 of 16 energy. Nothing happens during the count-in or with too l
 
 - **Two voices.** The tune has one and drums and bass share the other. So a chord is played as a quick run, and an echo only sounds where the tune has a gap.
 - **One block per row.** A note can only come again when its row is free, about 12 steps later. Repeated notes are therefore sets, not separate blocks.
-- **Few exact pitches.** The scales are built from the 30 notes the chip plays nearly in tune.
+- **Few exact pitches.** The scales are built from the 34 notes the chip plays nearly in tune.
 - **Little room.** The composer’s bank has 9 bytes left, the other banks 1 to 77, and the extra memory on the cartridge is full.
 
 ## Things worth a second look
