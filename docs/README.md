@@ -17,7 +17,7 @@ flowchart TD
 
 One clock drives everything: music, blocks and backing count the same steps.
 
-Everything here describes version 59. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
+Everything here describes version 60. The full lists are in [Scales and keyboards](scales-and-keyboards.md), [Beats and drums](beats-and-drums.md) and [Waves and levels](waves-and-levels.md).
 
 | Word | What it means in this game |
 | --- | --- |
@@ -220,7 +220,7 @@ Drum levels and two-color levels end on the long note instead of the chord. On a
 
 ### Losing
 
-When a miss costs more energy than is left, the song stops and the screen turns dark red. All 11 rows light up from the top down, one every 8 frames, and each plays its own note. So you hear the song’s whole keyboard fall from its highest note to its lowest in about a second and a half. On a drum level you hear its drums instead. Then comes the final score.
+When a miss costs more energy than is left, the song stops and the screen turns dark red. All 11 rows light up from the top down, one every 8 frames, and each plays its own note. So you hear the song’s whole keyboard fall from its highest note to its lowest in about a second and a half. On a drum level you hear its drums instead. The finished red picture stays for two more seconds, and then comes the final score.
 
 A full bar is 16 energy. A hit gives 1 back, and the price of a miss depends on how soon it follows the last one:
 
@@ -287,7 +287,7 @@ A shield costs 4 of 16 energy. Nothing happens during the count-in or with too l
 - **Two voices.** The tune has one and drums and bass share the other. So a chord is played as a quick run, and an echo only sounds where the tune has a gap.
 - **One block per row.** A note can only come again when its row is free, about 12 steps later. Repeated notes are therefore sets, not separate blocks.
 - **Few exact pitches.** The scales are built from the 30 notes the chip plays nearly in tune.
-- **Little room.** The composer’s bank has 9 bytes left, the other banks 0 to 77, and the extra memory on the cartridge is full.
+- **Little room.** The composer’s bank has 9 bytes left, the other banks 1 to 77, and the extra memory on the cartridge is full.
 
 ## Things worth a second look
 
