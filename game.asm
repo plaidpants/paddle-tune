@@ -72,7 +72,7 @@ REW_3     = 99
 LEVELS    = 24          ; steps of difficulty: the first 10 levels one each, the
                         ; others spread out up to level 75, see LevFrom
 COSTLY    = 22          ; from this step on (level 51) a miss costs 3
-VERSION   = 60
+VERSION   = 61
 LOSTHOLD  = 15          ; lost: the red picture stays this long * 8 frames (2 seconds)          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
@@ -3633,8 +3633,8 @@ ScaleF
         .byte $52,$4F,$C6,$1F,$1A,$9D,$9A,$97,$93,$91,$8E
 ; A minor, low: A2 C3 D3 E3 G3 A3 B3 C4 D4 E4 A4
         .byte $52,$4F,$C6,$1F,$1A,$17,$14,$13,$11,$0F,$0B
-; D dorian, middle: E3 G3 A3 B3 C4 D4 E4 F4 A4 C5 D5
-        .byte $1F,$1A,$17,$14,$13,$11,$0F,$0E,$0B,$9D,$9A
+; E phrygian, high: E4 A4 B4 C5 D5 E5 G5 A5 B5 C6 E6
+        .byte $0F,$0B,$9F,$9D,$9A,$97,$93,$91,$8F,$8E,$8B
 ; C major with B, split in the middle: A2 B2 C3 E3 G3 | C5 D5 E5 G5 B5 C6
         .byte $52,$50,$4F,$1F,$1A,$9D,$9A,$97,$93,$8F,$8E
 ; A harmonic minor, split in the middle: F2 A2 B2 C3 E3 | A4 B4 C5 E5 G#5 A5
@@ -3645,16 +3645,16 @@ ScaleF
         .byte $14,$11,$0F,$9F,$9A,$93,$91,$8F,$8E,$8B,$89
 ; E minor, 5 notes, split in the middle: A2 B2 D3 E3 G3 | E4 A4 B4 D5 E5 G5
         .byte $52,$50,$C6,$1F,$1A,$0F,$0B,$9F,$9A,$97,$93
-; D major, split in the middle: A2 B2 D3 E3 A3 | D5 E5 F#5 A5 B5 E6
-        .byte $52,$50,$C6,$1F,$17,$9A,$97,$94,$91,$8F,$8B
+; E mixolydian, high: E4 A4 B4 C#5 D5 E5 F#5 G#5 A5 B5 C#6
+        .byte $0F,$0B,$9F,$9B,$9A,$97,$94,$92,$91,$8F,$8D
 ; A minor, eastern, split in the middle: A2 B2 C3 E3 G#3 | A4 B4 C5 Eb5 E5 G#5
         .byte $52,$50,$4F,$1F,$18,$0B,$9F,$9D,$98,$97,$92
 ; C major, 5 notes, high: A3 C4 D4 E4 A4 C5 D5 E5 G5 A5 C6
         .byte $17,$13,$11,$0F,$0B,$9D,$9A,$97,$93,$91,$8E
 ; A minor, split in the middle: F2 A2 C3 E3 G3 | A4 B4 C5 E5 G5 A5
         .byte $57,$52,$4F,$1F,$1A,$0B,$9F,$9D,$97,$93,$91
-; D dorian, split in the middle: A2 D3 E3 G3 A3 | D5 E5 G5 A5 B5 C6
-        .byte $52,$C6,$1F,$1A,$17,$9A,$97,$93,$91,$8F,$8E
+; E phrygian, split in the middle: A2 B2 D3 E3 G3 | E5 G5 A5 B5 C6 E6
+        .byte $52,$50,$C6,$1F,$1A,$97,$93,$91,$8F,$8E,$8B
 ; C major with B, high: A3 C4 D4 E4 B4 C5 D5 E5 G5 B5 C6
         .byte $17,$13,$11,$0F,$9F,$9D,$9A,$97,$93,$8F,$8E
 ; A harmonic minor, middle: G#3 A3 B3 C4 E4 A4 B4 C5 D5 E5 G#5
@@ -3665,8 +3665,8 @@ ScaleF
         .byte $50,$C6,$1F,$1A,$9A,$93,$91,$8F,$8E,$8B,$89
 ; E minor, 5 notes, high: D4 E4 A4 B4 D5 E5 G5 A5 B5 E6 G6
         .byte $11,$0F,$0B,$9F,$9A,$97,$93,$91,$8F,$8B,$89
-; D major, split near the top: A2 D3 E3 G3 A3 D4 E4 F#4 | F#5 A5 B5
-        .byte $52,$C6,$1F,$1A,$17,$11,$0F,$0D,$94,$91,$8F
+; E mixolydian, split near the top: G#3 A3 B3 C#4 D4 E4 F#4 A4 | E5 G#5 B5
+        .byte $18,$17,$14,$12,$11,$0F,$0D,$0B,$97,$92,$8F
 ; A minor, eastern, middle: G#3 A3 C4 Eb4 E4 A4 B4 C5 Eb5 E5 G#5
         .byte $18,$17,$13,$10,$0F,$0B,$9F,$9D,$98,$97,$92
 VoiTab  .byte 12,1,4,6
@@ -3726,23 +3726,23 @@ RowY    ROW_LINES
 BassF
         .byte $4F,$52,$57,$50,$4F, 5,6,7,8,9,10 ; C major, 5 notes
         .byte $52,$4F,$57,$50,$52, 0,3,5,7,9,10 ; A minor
-        .byte $C6,$52,$50,$4F,$C6, 5,6,7,8,9,10 ; D dorian
+        .byte $1F,$4F,$52,$C6,$1F, 5,6,7,8,9,10 ; E phrygian
         .byte $4F,$52,$57,$50,$4F, 5,6,7,8,9,10 ; C major with B
         .byte $52,$C6,$57,$50,$52, 5,6,7,8,9,10 ; A harmonic minor
         .byte $52,$4F,$C6,$1F,$52, 1,2,4,5,8,10 ; A minor, 5 notes
         .byte $1A,$1F,$4F,$C6,$1A, 5,6,7,8,9,10 ; G major
         .byte $1F,$1A,$52,$50,$1F, 5,6,7,8,9,9 ; E minor, 5 notes
-        .byte $C6,$50,$1A,$52,$C6, 5,6,7,8,9,5 ; D major
+        .byte $1F,$4E,$52,$C6,$1F, 5,6,7,8,9,10 ; E mixolydian
         .byte $52,$4F,$57,$50,$52, 5,6,7,8,9,5 ; A minor, eastern
         .byte $4F,$52,$57,$50,$4F, 1,3,5,7,8,10 ; C major, 5 notes
         .byte $52,$4F,$57,$50,$52, 5,6,7,8,9,10 ; A minor
-        .byte $C6,$52,$50,$4F,$C6, 5,6,7,8,9,5 ; D dorian
+        .byte $1F,$4F,$52,$C6,$1F, 5,6,7,8,9,10 ; E phrygian
         .byte $4F,$52,$57,$50,$4F, 1,3,5,7,8,10 ; C major with B
         .byte $52,$C6,$57,$50,$52, 1,2,3,4,5,5 ; A harmonic minor
         .byte $52,$4F,$C6,$1F,$52, 5,6,7,8,9,10 ; A minor, 5 notes
         .byte $1A,$1F,$4F,$C6,$1A, 5,6,7,8,9,10 ; G major
         .byte $1F,$1A,$52,$50,$1F, 5,6,7,8,9,9 ; E minor, 5 notes
-        .byte $C6,$50,$1A,$52,$C6, 1,2,3,4,5,5 ; D major
+        .byte $1F,$4E,$52,$C6,$1F, 0,1,2,3,4,5 ; E mixolydian
         .byte $52,$4F,$57,$50,$52, 1,2,3,4,5,5 ; A minor, eastern
         .byte 0,0,0,0,0, 1,3,5,7,8,10 ; drums
 FinRow  = BassF+5
@@ -6520,23 +6520,23 @@ ArcTo3  ARC_TO
 ChordTab
         .byte 22,7,8,19,9,23,24,19,25,22,7
         .byte 21,7,0,27,26,21,24,23,16,27,5
-        .byte 26,28,19,20,26,21,26,17,3,26,5
+        .byte 23,4,25,22,24,23,19,20,25,22,7
         .byte 22,24,7,19,9,23,24,19,25,24,7
         .byte 22,23,24,5,9,7,24,21,25,24,7
         .byte 26,21,19,20,27,5,19,20,27,26,5
         .byte 19,25,6,19,25,23,24,19,28,22,7
         .byte 20,11,10,21,3,21,4,27,26,21,3
-        .byte 25,6,7,24,9,23,24,19,25,22,8
+        .byte 23,4,25,22,24,23,24,19,20,25,6
         .byte 21,24,7,27,10,5,24,23,20,27,10
         .byte 22,23,24,19,6,23,24,19,25,22,7
         .byte 20,21,7,27,10,5,24,23,27,26,5
-        .byte 3,5,26,28,3,21,26,28,19,20,10
+        .byte 20,9,8,23,3,23,19,20,25,22,7
         .byte 22,23,24,3,24,23,24,19,25,24,7
         .byte 24,23,24,21,25,7,24,21,18,25,8
         .byte 21,3,4,27,10,5,19,20,27,26,5
         .byte 3,9,22,7,25,23,24,19,28,22,7
         .byte 26,21,4,27,26,21,19,20,27,21,3
-        .byte 9,7,24,20,25,23,24,3,19,25,6
+        .byte 19,20,25,22,24,23,24,4,23,19,9
         .byte 26,21,23,20,27,5,24,23,20,27,10
         .byte 1,9,5,10,10,2,12,5,12,6,1      ; the drums, see Chord3
 
@@ -6555,7 +6555,7 @@ SplT
 KeyLo   .byte 0,$E7,$3E,0,0
         .byte 0,$00,$00,0,5,4
 WavePl  .byte 0,1,3,0,0
-        .byte 0,$00,$00,0,5,$0F
+        .byte 0,$00,$00,0,5,4
         if * != Progs3+44
         err
         endif
@@ -6570,12 +6570,12 @@ MidNum  .byte 1,2,3,2,0
 ChordBit .byte 1,2,4,8,0
         .byte 5,$00,$3F,0,10,4
 SetTab  .byte 1,2,0,2,0
-        .byte 5,$01,$01,1,10,$0F
+        .byte 0,$00,$00,0,5,$0F
 OutKind .byte K_BAR|$30,1,4,0,0
         .byte 5,$01,$01,1,10,4,0,0,0,0,0
         .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
         .byte 5,$00,$3F,0,10,4,0,0,0,0,0
-        .byte 5,$00,$3F,0,10,$0F,0,0,0,0,0
+        .byte 5,$00,$3F,0,10,4,0,0,0,0,0
         .byte 0,$00,$00,0,5,$0F,0,0,0,0,0
         .byte 0,$00,$00,0,5,4,0,0,0,0,0
         .byte 5,$01,$01,1,10,4,0,0,0,0,0
@@ -9624,35 +9624,35 @@ DrumNo  .byte 0,cKick2-DrCV,cSnar2-DrCV,cHat-DrCV,cClap-DrCV,cTomH-DrCV,cTomM-Dr
 BassT1
         .byte $4F,$52,$57,$50
         .byte $52,$4F,$57,$50
-        .byte $C6,$52,$50,$4F
+        .byte $1F,$4F,$52,$C6
         .byte $4F,$52,$57,$50
         .byte $52,$C6,$57,$50
         .byte $52,$4F,$C6,$1F
         .byte $1A,$1F,$4F,$C6
         .byte $1F,$1A,$52,$50
-        .byte $C6,$50,$1A,$52
+        .byte $1F,$4E,$52,$C6
         .byte $52,$4F,$57,$50
 BassT2
         .byte $1A,$1F,$4F,$C6
         .byte $1F,$1A,$4F,$1F
-        .byte $52,$1F,$C6,$1A
+        .byte $50,$1A,$1F,$17
         .byte $1A,$1F,$4F,$C6
         .byte $1F,$52,$4F,$1F
         .byte $1F,$1A,$52,$50
         .byte $C6,$50,$1A,$52
         .byte $50,$C6,$1F,$C6
-        .byte $52,$C6,$C6,$1F
+        .byte $50,$53,$1F,$17
         .byte $1F,$1F,$4F,$1F
 BassT3
         .byte $13,$17,$17,$14
         .byte $17,$13,$17,$14
-        .byte $11,$17,$14,$13
+        .byte $0F,$13,$17,$11
         .byte $13,$17,$17,$14
         .byte $17,$11,$17,$14
         .byte $17,$13,$11,$0F
         .byte $11,$14,$13,$11
         .byte $0F,$11,$17,$14
-        .byte $11,$11,$14,$0F
+        .byte $0F,$12,$17,$11
         .byte $17,$13,$17,$14
 ScNo4                           ; (only the first of each 11: the rest is room for others)
         .byte 0

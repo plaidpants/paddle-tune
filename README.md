@@ -245,8 +245,10 @@ because the game puts a note on another row when a block is still in the way.
   (in a shuffled order, one per frame), and the moment you press and the place of the paddle pick one.
 - There is no level 100: after level 99 comes level 99 again, each time with another song.
 
-**Scales:** ten, in turn: C major pentatonic, A minor, D dorian, C major, A harmonic minor,
-A minor pentatonic, G major, E minor pentatonic, D major and an eastern A minor. The code decides where the turn starts.
+**Scales:** ten, in turn: C major pentatonic, A minor, E phrygian, C major, A harmonic minor,
+A minor pentatonic, G major, E minor pentatonic, E mixolydian and an eastern A minor. The code decides where the turn starts.
+E phrygian and E mixolydian came in with version 61, for D dorian and D major, after a listening test (`scale-test/`).
+E phrygian leaves out its F, which the chip cannot play in tune up high.
 
 **Keyboards:** each scale has two, and the second digit of the four (odd or even) picks one,
 so it changes from level to level. Some songs have all rows in one register: low, middle or
@@ -307,7 +309,7 @@ little louder. In the fourth bar step 14 is an octave higher. The walls pulse wi
 fill `OneSty` and `WalSty` with zeros.
 
 **Darker bridge** (`CHORD_SUB`, `SplT`): from level 7 on, the third verse of a longer song is a bridge. In a major or
-D dorian song its chords circle around the darker home note, that of chord 1 (A minor in C major: Am, F, Am, G), and the last one
+mixolydian song its chords circle around the darker home note, that of chord 1 (A minor in C major: Am, F, Am, G), and the last one
 leads back to the chorus. The minor scales are dark already and stay as they are. To switch it off, replace the `$0F` in `SplT` with 4.
 
 **Blocks that bounce away** (`FliAny6`, `XObj`): short notes in a quick row bounce off on their own. The newest one is always shown;
@@ -405,5 +407,6 @@ The high score lasts until the console is switched off.
       ./tia part out.raw
 
 - `tester/xbank.py` lists code that may refer to a label in another bank; some hits are harmless.
+- `scale-test/` plays one tune in 20 scales, to rate them by ear: two ROMs, how to use them, and the tools that build them.
 - `sound-test/` is a listening test for the drum kit, with recordings.
 - Earlier versions are in the git history, one commit per version.

@@ -3,7 +3,7 @@ P={'F2':(1,23),'A2':(1,18),'B2':(1,16),'C3':(1,15),'D3':(6,6),'E3':(12,31),'G3':
  'B4':(4,31),'C5':(4,29),'C#5':(4,27),'D5':(4,26),'Eb5':(4,24),'E5':(4,23),'F#5':(4,20),'G5':(4,19),'G#5':(4,18),'A5':(4,17),'B5':(4,15),'C6':(4,14),'E6':(4,11),'G6':(4,9)}
 VB={12:0,1:0x40,4:0x80,6:0xC0}
 enc=lambda n:VB[P[n][0]]|P[n][1]
-P.update({'C2':(1,31),'F3':(1,11),'F#4':(12,13),'Eb4':(12,16),'G#3':(12,24),'B6':(4,7)})
+P.update({'C2':(1,31),'F3':(1,11),'F#4':(12,13),'Eb4':(12,16),'G#3':(12,24),'B6':(4,7),'C#3':(1,14),'G#2':(1,19),'C#4':(12,18),'C#6':(4,13)})
 # name, chords 0 to 3, bass (root, fifth or so, high), last bass note, and two
 # keyboards: rows from the bottom up, | = where it is split, then what the low
 # part does: b = bass notes on the beats named, a = answers there
@@ -12,8 +12,8 @@ S=[
  'A2 C3 D3 E3 G3 | C5 D5 E5 G5 A5 C6','b','A3 C4 D4 E4 A4 C5 D5 E5 G5 A5 C6',''),
 ('A minor','A C E,C E G,F A C,E G B','A2 C3 F2 B2','E3 G3 C3 E3','A3 C4 A3 B3','A2',
  'A2 C3 D3 E3 G3 A3 B3 C4 D4 E4 A4','','F2 A2 C3 E3 G3 | A4 B4 C5 E5 G5 A5','a'),
-('D dorian','D F A,A C E,G B D,C E G','D3 A2 B2 C3','A2 E3 D3 G3','D4 A3 B3 C4','D3',
- 'E3 G3 A3 B3 C4 D4 E4 F4 A4 C5 D5','','A2 D3 E3 G3 A3 | D5 E5 G5 A5 B5 C6','a'),
+('E phrygian','E G B,C E G,A C E,B D F','E3 C3 A2 D3','B2 G3 E3 A3','E4 C4 A3 D4','E3', # (no F: the chip has none up high)
+ 'E4 A4 B4 C5 D5 E5 G5 A5 B5 C6 E6','','A2 B2 D3 E3 G3 | E5 G5 A5 B5 C6 E6','a'),
 ('C major with B','C E G,A C E,F A C,G B D','C3 A2 F2 B2','G3 E3 C3 D3','C4 A3 A3 B3','C3',
  'A2 B2 C3 E3 G3 | C5 D5 E5 G5 B5 C6','b','A3 C4 D4 E4 B4 C5 D5 E5 G5 B5 C6',''),
 ('A harmonic minor','A C E,D F A,F A C,E G# B','A2 D3 F2 B2','E3 A2 C3 E3','A3 D4 A3 B3','A2',
@@ -24,8 +24,8 @@ S=[
  'B3 D4 E4 B4 D5 G5 A5 B5 C6 E6 G6','','B2 D3 E3 G3 | D5 G5 A5 B5 C6 E6 G6','b'),
 ('E minor, 5 notes','E G B,G B D,A E,B D','E3 G3 A2 B2','B2 D3 E3 D3','E4 D4 A3 B3','E3',
  'A2 B2 D3 E3 G3 | E4 A4 B4 D5 E5 G5','a','D4 E4 A4 B4 D5 E5 G5 A5 B5 E6 G6',''),
-('D major','D F# A,B D F#,G B D,A C# E','D3 B2 G3 A2','A2 D3 D3 E3','D4 D4 B3 E4','D3',
- 'A2 B2 D3 E3 A3 | D5 E5 F#5 A5 B5 E6','b','A2 D3 E3 G3 A3 D4 E4 F#4 | F#5 A5 B5','t'),
+('E mixolydian','E G# B,C# E G#,A C# E,B D F#','E3 C#3 A2 D3','B2 G#2 E3 A3','E4 C#4 A3 D4','E3',
+ 'E4 A4 B4 C#5 D5 E5 F#5 G#5 A5 B5 C#6','','G#3 A3 B3 C#4 D4 E4 F#4 A4 | E5 G#5 B5','t'),
 ('A minor, eastern','A C E,C E G#,F A C Eb,E G# B','A2 C3 F2 B2','E3 E3 C3 E3','A3 C4 A3 B3','A2',
  'A2 B2 C3 E3 G#3 | A4 B4 C5 Eb5 E5 G#5','b','G#3 A3 C4 Eb4 E4 A4 B4 C5 Eb5 E5 G#5','')]
 SETS=[(x[0],x[6+2*v].split(),x[7+2*v],x) for v in (0,1) for x in S]
