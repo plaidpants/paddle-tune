@@ -72,7 +72,8 @@ REW_3     = 99
 LEVELS    = 24          ; steps of difficulty: the first 10 levels one each, the
                         ; others spread out up to level 75, see LevFrom
 COSTLY    = 22          ; from this step on (level 51) a miss costs 3
-VERSION   = 59          ; goes into the signature on the final score, see XSign: count it up
+VERSION   = 60
+LOSTHOLD  = 15          ; lost: the red picture stays this long * 8 frames (2 seconds)          ; goes into the signature on the final score, see XSign: count it up
 STARTS    = 20          ; SELECT offers this many
 LISTED    = 10          ; levels with a list of waves; the rest is random
 BEAT_MIN  = 28          ; fastest tempo: frames per beat
@@ -2379,8 +2380,6 @@ ClearRows ldy #7                ; leaves A = 0
 
 NewGame ldy #11                 ; these three are in bank 4
         jmp CallX
-SpInit  ldy #1
-        jmp CallX
 StartSong ldy #1                ; bank 6: which song is it?
         jsr CallM
         ldy #2
@@ -2506,8 +2505,9 @@ BtSong1 lda Timer
         bcs BtX
         lsr
         bcs BtX
-        tax
-        dex
+        sbc #LOSTHOLD           ; (carry is clear: 1 more) all of them are lit:
+        tax                     ; that picture stays for a while
+        bmi BtX
         jmp LightRow
 BtX     rts
 BtNow   lda Playing
@@ -7837,9 +7837,9 @@ XOver   jsr ClearX
         sta Meter
         lda #S_OVER
         sta Playing
-        lda #ROWS*8+7
+        lda #ROWS*8+7+LOSTHOLD*8
         sta Timer
-        lda #ROWS*8+7+BURST     ; (red walls)
+        lda #ROWS*8+7+LOSTHOLD*8+BURST ; (red walls)
         sta FlashM
         lda #0
         sta SpTune              ; picks the tune of the final score

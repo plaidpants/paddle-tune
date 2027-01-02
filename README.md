@@ -193,7 +193,7 @@ notes for each keyboard (`BassF`). The graph (`Tally`) plays the note of each ro
 the start of the next one. On a split keyboard the tune changes between the two parts near
 the split (`HandL2`, `HandR`).
 
-**Lost:** when the life bar is empty, the screen turns dark red and all rows light up from the top down, each with its note. Then comes the final score.
+**Lost:** when the life bar is empty, the screen turns dark red and all rows light up from the top down, each with its note. The finished picture stays for two seconds (`LOSTHOLD`), then comes the final score.
 A miss costs 2 of the 16 units of a full bar, from level 51 on 3 (`COSTLY`). Right after another miss (within `BURST` = 32 frames, half a second) it costs
 only 1, so that one fast group of notes cannot empty a full bar. With a score each this holds as long as that player has hit nothing in between.
 
